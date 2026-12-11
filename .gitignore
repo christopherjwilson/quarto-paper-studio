@@ -1,0 +1,11 @@
+# Quarto render artifacts
+/.quarto/
+*_files/
+*.html
+*.pdf
+*.docx
+
+# Local runtime files
+studio.log
+.studio.pid
+node_modules/
