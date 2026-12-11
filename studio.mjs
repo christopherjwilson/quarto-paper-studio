@@ -3,6 +3,7 @@
 
 import path from "node:path";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { createGatewayServer } from "./server/gateway.mjs";
 import { createApiServer } from "./server/api.mjs";
@@ -11,13 +12,38 @@ const GATEWAY_PORT = 4200;
 const API_PORT = 4201;
 const QUARTO_PORT = 4202;
 
-const argFile = process.argv[2] || "paper-template.qmd";
+const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
+const EXTENSION_DIR = path.join(APP_DIR, "_extensions", "paper-studio");
+const LUA_FILTER = path.join(EXTENSION_DIR, "paper-studio.lua");
+
+const argFile = process.argv[2];
+if (!argFile) {
+  console.error("[studio] Usage: paper-studio <path/to/document.qmd>");
+  process.exit(1);
+}
+
 const qmdPath = path.resolve(process.cwd(), argFile);
 const projectDir = path.dirname(qmdPath);
 
+// If the target .qmd does not exist yet, create its parent directory and initialize a starter file.
 if (!fs.existsSync(qmdPath)) {
-  console.error(`[studio] Target file not found: ${qmdPath}`);
-  process.exit(1);
+  fs.mkdirSync(projectDir, { recursive: true });
+  const title = path.basename(qmdPath, path.extname(qmdPath)).replace(/[-_]+/g, " ");
+  const starter = `---
+title: "${title}"
+author: ""
+format:
+  html:
+    theme: cosmo
+    html-math-method: katex
+---
+
+# Introduction {#sec-intro}
+
+Start writing here.
+`;
+  fs.writeFileSync(qmdPath, starter, "utf8");
+  console.log(`[studio] Created new document: ${qmdPath}`);
 }
 
 let lastRenderCompleteAt = Date.now();
@@ -35,11 +61,21 @@ const state = {
   }
 };
 
-console.log(`[studio] Launching Quarto preview for ${path.basename(qmdPath)} on port ${QUARTO_PORT}...`);
+console.log(`[studio] Launching Quarto preview for ${qmdPath} on port ${QUARTO_PORT}...`);
 
 const quartoProc = spawn(
   "quarto",
-  ["preview", qmdPath, "--port", String(QUARTO_PORT), "--host", "127.0.0.1", "--no-browser"],
+  [
+    "preview",
+    qmdPath,
+    "--port",
+    String(QUARTO_PORT),
+    "--host",
+    "127.0.0.1",
+    "--no-browser",
+    "--lua-filter",
+    LUA_FILTER
+  ],
   { cwd: projectDir, stdio: ["ignore", "pipe", "pipe"] }
 );
 
@@ -51,7 +87,6 @@ function handleQuartoLog(chunk) {
     if (renderTimer) clearTimeout(renderTimer);
     renderTimer = setTimeout(() => {
       lastRenderCompleteAt = Date.now();
-      // Keep reload suppression briefly past Output created, then release.
       if (suppressReloadUntil > 0) {
         setTimeout(() => {
           suppressReloadUntil = 0;
@@ -81,7 +116,7 @@ function shutdown() {
   setTimeout(() => process.exit(0), 500);
 }
 
-const gatewayServer = createGatewayServer({ targetPort: QUARTO_PORT, extensionDir: path.join(projectDir, "_extensions", "paper-studio"), state });
+const gatewayServer = createGatewayServer({ targetPort: QUARTO_PORT, extensionDir: EXTENSION_DIR, state });
 const apiServer = createApiServer({ qmdPath, projectDir, state, onShutdown: shutdown });
 
 gatewayServer.listen(GATEWAY_PORT, "127.0.0.1", () => {
