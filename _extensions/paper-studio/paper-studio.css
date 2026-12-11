@@ -21,7 +21,7 @@ body.studio-active.studio-sidebar-open {
 }
 
 /* Editable block affordances in Edit Mode */
-body.studio-edit-mode .studio-block {
+body.studio-edit-mode .studio-block:not(section) {
   border-radius: 4px;
   padding: 2px 6px;
   margin-left: -6px;
@@ -29,16 +29,16 @@ body.studio-edit-mode .studio-block {
   transition: outline-color 0.12s ease, background-color 0.12s ease;
 }
 
-body.studio-edit-mode .studio-block:hover {
+body.studio-edit-mode .studio-block:not(section):hover {
   outline: 1px dashed #b6c2cf;
 }
 
-body.studio-edit-mode .studio-block:focus-within {
+body.studio-edit-mode .studio-block:not(section):focus-within {
   outline: 2px solid var(--studio-accent);
   background-color: #f0f6ff55;
 }
 
-body.studio-edit-mode .studio-block.studio-dirty {
+body.studio-edit-mode .studio-block:not(section).studio-dirty {
   border-left: 3px solid #d97706;
   padding-left: 8px;
 }

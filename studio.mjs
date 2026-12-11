@@ -15,6 +15,12 @@ const QUARTO_PORT = 4202;
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_DIR = path.join(APP_DIR, "_extensions", "paper-studio");
 const LUA_FILTER = path.join(EXTENSION_DIR, "paper-studio.lua");
+const META_FILE = path.join(APP_DIR, ".studio-filter-meta.yml");
+fs.writeFileSync(
+  META_FILE,
+  `filters:\n  - path: "${LUA_FILTER}"\n    at: pre-quarto\n`,
+  "utf8"
+);
 
 const argFile = process.argv[2];
 if (!argFile) {
@@ -73,8 +79,8 @@ const quartoProc = spawn(
     "--host",
     "127.0.0.1",
     "--no-browser",
-    "--lua-filter",
-    LUA_FILTER
+    "--metadata-file",
+    META_FILE
   ],
   { cwd: projectDir, stdio: ["ignore", "pipe", "pipe"] }
 );

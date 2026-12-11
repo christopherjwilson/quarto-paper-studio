@@ -182,7 +182,7 @@ function serializeHeader(headerEl, ctx) {
   if (id && id.startsWith("sec-")) {
     attrs.push(`#${id}`);
   }
-  const ignoredClasses = new Set(["studio-block", "anchored", "title"]);
+  const ignoredClasses = new Set(["studio-block", "studio-dirty", "anchored", "title"]);
   for (const cls of headerEl.classList) {
     if (!ignoredClasses.has(cls) && !cls.startsWith("level")) {
       attrs.push(`.${cls}`);

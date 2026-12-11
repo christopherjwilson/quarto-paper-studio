@@ -20,6 +20,9 @@ TARGET_QMD="$(realpath -m "$1")"
 LOG_FILE="$SCRIPT_DIR/studio.log"
 PID_FILE="$SCRIPT_DIR/.studio.pid"
 
+fuser -k 4200/tcp 4201/tcp 4202/tcp >/dev/null 2>&1 || true
+sleep 0.3
+
 nohup node "$SCRIPT_DIR/studio.mjs" "$TARGET_QMD" > "$LOG_FILE" 2>&1 </dev/null &
 STUDIO_PID=$!
 echo "$STUDIO_PID" > "$PID_FILE"

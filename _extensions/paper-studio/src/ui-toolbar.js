@@ -42,6 +42,10 @@ export function createToolbar(handlers) {
   bar.innerHTML = `
     <button type="button" data-action="toggle-sidebar" title="Toggle Outline">Outline</button>
     <span class="studio-sep"></span>
+    <button type="button" data-action="insert-h1" title="Insert Heading 1">H1</button>
+    <button type="button" data-action="insert-h2" title="Insert Heading 2">H2</button>
+    <button type="button" data-action="insert-h3" title="Insert Heading 3">H3</button>
+    <span class="studio-sep"></span>
     <button type="button" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
     <button type="button" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
     <button type="button" data-action="inline-code" title="Inline Code">&lt;c&gt;</button>
@@ -107,6 +111,17 @@ export function createToolbar(handlers) {
       case "toggle-sidebar":
         handlers.onToggleSidebar();
         break;
+      case "insert-h1":
+      case "insert-h2":
+      case "insert-h3": {
+        const level = Number(action.slice(-1));
+        const text = window.prompt(`Heading ${level} text:`);
+        if (!text || !text.trim()) return;
+        const slug = text.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const idAttr = slug ? ` {#sec-${slug}}` : "";
+        handlers.onStructuralInsert(`\n${"#".repeat(level)} ${text.trim()}${idAttr}\n\nStart writing here.\n`);
+        break;
+      }
       case "inline-code": {
         const sel = window.getSelection();
         const text = sel && !sel.isCollapsed ? sel.toString() : "code";

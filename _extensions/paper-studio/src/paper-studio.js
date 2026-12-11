@@ -112,7 +112,7 @@ function initStudio() {
     window.scrollTo(0, parseInt(savedScroll, 10) || 0);
   }
 
-  const blocks = Array.from(document.querySelectorAll(".studio-block"));
+  const blocks = Array.from(document.querySelectorAll(".studio-block:not(section)"));
 
   function setBlocksEditable(editable) {
     for (const block of blocks) {
@@ -344,13 +344,13 @@ function initStudio() {
 
   // Track edits inside .studio-block elements
   document.addEventListener("focusin", (e) => {
-    const block = e.target.closest && e.target.closest(".studio-block");
+    const block = e.target.closest && e.target.closest(".studio-block:not(section)");
     if (block) lastActiveBlock = block;
   });
 
   document.addEventListener("input", (e) => {
     if (!isEditMode) return;
-    const block = e.target.closest && e.target.closest(".studio-block");
+    const block = e.target.closest && e.target.closest(".studio-block:not(section)");
     if (block) {
       lastActiveBlock = block;
       markBlockDirty(block);
@@ -380,7 +380,38 @@ function initStudio() {
       return;
     }
 
-    if (isEditMode && e.key === "@" && document.activeElement?.closest(".studio-block")) {
+    if (isEditMode && e.key === "Enter" && !e.shiftKey) {
+      const heading = document.activeElement?.closest("h1.studio-block, h2.studio-block, h3.studio-block, h4.studio-block, h5.studio-block, h6.studio-block");
+      if (heading) {
+        e.preventDefault();
+        const nextEl = heading.nextElementSibling;
+        if (nextEl && nextEl.matches(".studio-block:not(section)") && !/^H[1-6]$/.test(nextEl.tagName)) {
+          nextEl.focus();
+          const range = document.createRange();
+          range.selectNodeContents(nextEl);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } else {
+          const blockId = parseInt(heading.getAttribute("data-studio-block-id") || "-1", 10);
+          const blockType = heading.getAttribute("data-studio-block-type") || "header-2";
+          const fingerprint = heading.getAttribute("data-studio-fingerprint") || "";
+          const headingMd = serializeStudioBlock(heading, { docRoot: document });
+          applyStructuralChange((qmd) =>
+            patchQmdBlock(qmd, {
+              blockId,
+              blockType,
+              fingerprint,
+              newMarkdown: `${headingMd}\n\nNew paragraph`
+            })
+          );
+        }
+        return;
+      }
+    }
+
+    if (isEditMode && e.key === "@" && document.activeElement?.closest(".studio-block:not(section)")) {
       e.preventDefault();
       captureSelection();
       try {

@@ -9,3 +9,4 @@
 studio.log
 .studio.pid
 node_modules/
+.studio-filter-meta.yml
