@@ -34,12 +34,16 @@ const outline = createOutlineController({
 function setMode(idx) {
   modeIndex = idx % MODES.length;
   const mode = MODES[modeIndex];
-  document.body.className = `mode-${mode}`;
-  if (modeBtn) {
-    modeBtn.textContent = `Layout: ${mode.charAt(0).toUpperCase() + mode.slice(1)} (Ctrl+\\)`;
-  }
+  document.body.classList.remove("mode-split", "mode-edit", "mode-preview");
+  document.body.classList.add(`mode-${mode}`);
+  document.querySelectorAll(".mode-seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
   if (mode !== "edit" && typeof syncPreviewPane === "function") {
     syncPreviewPane(false);
+  }
+  if (view) {
+    requestAnimationFrame(() => view.requestMeasure());
   }
 }
 
@@ -315,6 +319,8 @@ const viewMenu = document.getElementById("view-menu");
 function closeAllMenus() {
   fileMenu.classList.add("hidden");
   if (viewMenu) viewMenu.classList.add("hidden");
+  const rMenu = document.getElementById("render-menu");
+  if (rMenu) rMenu.classList.add("hidden");
 }
 
 fileMenuBtn.addEventListener("click", (e) => {
@@ -422,9 +428,8 @@ function syncFullscreenUi() {
   const active = Boolean(document.fullscreenElement);
   document.body.classList.toggle("editor-fullscreen", active);
   if (fullscreenBtn) {
-    fullscreenBtn.textContent = active
-      ? "Exit Full Screen (Ctrl+Shift+F)"
-      : "Full Screen (Ctrl+Shift+F)";
+    const labelSpan = fullscreenBtn.querySelector("span") || fullscreenBtn;
+    labelSpan.textContent = active ? "Exit Full Screen" : "Full Screen";
   }
   if (view) {
     requestAnimationFrame(() => view.requestMeasure());
@@ -454,7 +459,7 @@ if (fullscreenBtn) {
 }
 
 saveBtn.addEventListener("click", saveDocument);
-modeBtn.addEventListener("click", () => setMode(modeIndex + 1));
+if (modeBtn) modeBtn.addEventListener("click", () => setMode(modeIndex + 1));
 
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -967,3 +972,163 @@ if (saveBtn) {
   const dirtyObserver = new MutationObserver(() => updatePreviewIndicators());
   dirtyObserver.observe(saveBtn, { attributes: true, attributeFilter: ["disabled"] });
 }
+
+
+// Layout Segmented Control, Render Options Menu, View Zoom, Format Bar Toggle & Zen Mode
+(() => {
+  // Sync initial active pill for Edit | Split | Preview
+  const initMode = MODES[modeIndex];
+  document.querySelectorAll(".mode-seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === initMode);
+    btn.addEventListener("click", () => {
+      const targetIdx = MODES.indexOf(btn.dataset.mode);
+      if (targetIdx !== -1) setMode(targetIdx);
+    });
+  });
+
+  // Render caret options dropdown
+  const renderMenuBtn = document.getElementById("btn-render-menu");
+  const renderMenu = document.getElementById("render-menu");
+  if (renderMenuBtn && renderMenu) {
+    renderMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = renderMenu.classList.contains("hidden");
+      closeAllMenus();
+      renderMenu.classList.toggle("hidden", !willOpen);
+    });
+  }
+
+  // Format bar visibility toggle (persisted)
+  const FORMAT_BAR_KEY = "qps.hideFormatBar";
+  const formatBarToggleBtn = document.getElementById("btn-toggle-format-bar");
+  function applyFormatBarState(hidden) {
+    document.body.classList.toggle("hide-format-bar", hidden);
+    if (formatBarToggleBtn) {
+      const sp = formatBarToggleBtn.querySelector("span") || formatBarToggleBtn;
+      sp.textContent = hidden ? "Show Formatting Bar" : "Hide Formatting Bar";
+    }
+    if (view) requestAnimationFrame(() => view.requestMeasure());
+  }
+  applyFormatBarState(localStorage.getItem(FORMAT_BAR_KEY) === "true");
+  if (formatBarToggleBtn) {
+    formatBarToggleBtn.addEventListener("click", () => {
+      const next = !document.body.classList.contains("hide-format-bar");
+      localStorage.setItem(FORMAT_BAR_KEY, String(next));
+      applyFormatBarState(next);
+      closeAllMenus();
+    });
+  }
+
+  // Editor Zoom synced with appearanceModal
+  const zoomValEl = document.getElementById("view-zoom-val");
+  function syncZoomLabel() {
+    if (zoomValEl && typeof appearanceModal?.getFontSize === "function") {
+      zoomValEl.textContent = `${appearanceModal.getFontSize()}px`;
+    }
+  }
+  function stepZoom(delta) {
+    if (typeof appearanceModal?.stepFontSize !== "function") return;
+    appearanceModal.stepFontSize(delta);
+    syncZoomLabel();
+    if (view) requestAnimationFrame(() => view.requestMeasure());
+  }
+  function resetZoom() {
+    if (typeof appearanceModal?.resetFontSize !== "function") return;
+    appearanceModal.resetFontSize();
+    syncZoomLabel();
+    if (view) requestAnimationFrame(() => view.requestMeasure());
+  }
+  syncZoomLabel();
+
+  document.getElementById("btn-zoom-in")?.addEventListener("click", () => {
+    stepZoom(2);
+  });
+  document.getElementById("btn-zoom-out")?.addEventListener("click", () => {
+    stepZoom(-2);
+  });
+  document.getElementById("btn-zoom-reset")?.addEventListener("click", () => {
+    resetZoom();
+    closeAllMenus();
+  });
+  document.getElementById("btn-view-menu")?.addEventListener("click", syncZoomLabel);
+
+  // Zen Mode & minimal floating save-status indicator
+  const zenMenuBtn = document.getElementById("btn-zen-mode");
+  const exitZenBtn = document.getElementById("btn-exit-zen");
+  const zenPill = document.getElementById("zen-status-pill");
+  const zenText = document.getElementById("zen-status-text");
+
+  function syncZenStatus() {
+    if (!zenPill || !zenText) return;
+    const dirty = Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+    const rawStatus = (statusEl?.textContent || "").trim();
+
+    zenPill.classList.remove("is-dirty", "is-saving", "is-error");
+    if (rawStatus.startsWith("Error") || rawStatus === "Render failed") {
+      zenPill.classList.add("is-error");
+      zenText.textContent = rawStatus;
+    } else if (rawStatus === "Saving..." || rawStatus === "Rendering...") {
+      zenPill.classList.add("is-saving");
+      zenText.textContent = rawStatus;
+    } else if (dirty) {
+      zenPill.classList.add("is-dirty");
+      zenText.textContent = "Unsaved";
+    } else {
+      zenText.textContent = "Saved";
+    }
+  }
+
+  function setZenMode(enabled) {
+    document.body.classList.toggle("zen-mode", enabled);
+    if (zenMenuBtn) {
+      const sp = zenMenuBtn.querySelector("span") || zenMenuBtn;
+      sp.textContent = enabled ? "Exit Zen Mode" : "Zen Mode";
+    }
+    closeAllMenus();
+    syncZenStatus();
+    if (view) {
+      requestAnimationFrame(() => view.requestMeasure());
+    }
+  }
+
+  zenMenuBtn?.addEventListener("click", () => {
+    setZenMode(!document.body.classList.contains("zen-mode"));
+  });
+  exitZenBtn?.addEventListener("click", () => setZenMode(false));
+
+  if (statusEl) {
+    new MutationObserver(syncZenStatus).observe(statusEl, {
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+  }
+  if (saveBtn) {
+    new MutationObserver(syncZenStatus).observe(saveBtn, {
+      attributes: true,
+      attributeFilter: ["disabled"]
+    });
+  }
+  syncZenStatus();
+
+  // Keyboard shortcuts: Alt+Z (Zen Mode), Ctrl+= / Ctrl+- / Ctrl+0 (Editor Zoom)
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      setZenMode(!document.body.classList.contains("zen-mode"));
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        stepZoom(2);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        stepZoom(-2);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        resetZoom();
+      }
+    }
+  });
+})();

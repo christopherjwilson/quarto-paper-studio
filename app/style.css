@@ -1332,3 +1332,207 @@ body:not(.mode-edit) #preview-pane {
 .preview-error-log.hidden {
   display: none;
 }
+
+/* Pinned Two-Tier Header + Flex Viewport Shell */
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#app-header {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 30;
+}
+
+#workspace {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cm-editor {
+  font-size: var(--editor-size, 16px);
+  line-height: var(--editor-line-height, 1.65);
+  font-family: var(--editor-font, Georgia, "Times New Roman", serif);
+}
+
+.cm-content {
+  max-width: var(--editor-width, 760px);
+}
+
+/* Wide View Dropdown & Shortcut Alignment */
+.dropdown-menu.menu-wide {
+  min-width: 240px;
+}
+
+.dropdown-menu-right {
+  right: 0;
+  left: auto;
+}
+
+.dropdown-menu .menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.dropdown-menu .menu-item kbd {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  color: var(--muted, #59636e);
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+/* Segmented Layout Switcher */
+.menubar-center {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mode-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg, #ffffff);
+}
+
+.mode-seg-btn {
+  border: none;
+  border-right: 1px solid var(--border, #d0d7de);
+  background: transparent;
+  color: var(--muted, #59636e);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+
+.mode-seg-btn:last-child {
+  border-right: none;
+}
+
+.mode-seg-btn:hover {
+  background: var(--hover-bg, #eaeef2);
+  color: var(--text, #1f2328);
+}
+
+.mode-seg-btn.active {
+  background: var(--accent, #0969da);
+  color: #ffffff;
+}
+
+/* Render Split Button + Options Caret */
+.render-split {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+  margin-right: 6px;
+}
+
+.render-split #btn-render {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+}
+
+.render-split .render-caret {
+  padding: 4px 6px;
+  border-radius: 0 6px 6px 0;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.render-split .render-caret:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+/* Hide Formatting Bar Toggle */
+body.hide-format-bar #format-bar {
+  display: none;
+}
+
+/* Zen Mode & Minimal Top-Right Save Indicator */
+body.zen-mode #app-header,
+body.zen-mode #outline-sidebar {
+  display: none !important;
+}
+
+#zen-status-pill {
+  display: none;
+}
+
+body.zen-mode #zen-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 9000;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface, #f6f8fa);
+  border: 1px solid var(--border, #d0d7de);
+  color: var(--muted, #59636e);
+  font-size: 11px;
+  opacity: 0.35;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
+}
+
+body.zen-mode #zen-status-pill.is-dirty,
+body.zen-mode #zen-status-pill.is-saving,
+body.zen-mode #zen-status-pill.is-error,
+body.zen-mode #zen-status-pill:hover {
+  opacity: 0.94;
+}
+
+.zen-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1a7f37;
+  flex-shrink: 0;
+}
+
+#zen-status-pill.is-dirty .zen-dot {
+  background: #d4a72c;
+}
+
+#zen-status-pill.is-saving .zen-dot {
+  background: #0969da;
+}
+
+#zen-status-pill.is-error .zen-dot {
+  background: #cf222e;
+}
+
+#btn-exit-zen {
+  display: none;
+  margin-left: 2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--bg, #ffffff);
+  color: var(--text, #1f2328);
+  cursor: pointer;
+}
+
+#zen-status-pill:hover #btn-exit-zen {
+  display: inline-block;
+}
