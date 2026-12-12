@@ -578,3 +578,57 @@ body.mode-edit .cm-content {
   background: var(--bg);
   cursor: pointer;
 }
+
+/* Adaptive Chrome & Live Preview Highlights */
+#toolbar button:hover,
+.outline-item button:hover,
+.cm-yaml-toggle:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.outline-item.active button {
+  background: var(--cite-bg, #e7f1ff);
+}
+
+.cm-lp-code {
+  background: var(--code-bg, #f0f2f5);
+}
+
+.cm-lp-fence-line,
+.cm-lp-yaml-line {
+  background: var(--surface, #f6f8fa);
+  color: var(--muted, #57606a);
+}
+
+.cm-lp-cite {
+  color: var(--accent, #0969da);
+  background: var(--cite-bg, #eef4ff);
+}
+
+.cm-lp-xref {
+  color: var(--xref-color, #8250df);
+  background: var(--xref-bg, #f5f0ff);
+}
+
+.cm-lp-math {
+  color: var(--math-color, #116329);
+  background: var(--math-bg, #effaf1);
+}
+
+.cm-lp-quote-line {
+  border-left-color: var(--border, #d0d7de);
+  color: var(--muted, #57606a);
+}
+
+.cm-tooltip-autocomplete {
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+}
+
+#meta-form input[type="text"],
+#meta-form textarea,
+#appearance-form select,
+#appearance-form input[type="text"] {
+  background: var(--bg);
+  color: var(--text);
+}

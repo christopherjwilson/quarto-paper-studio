@@ -11,14 +11,14 @@ import { tags } from "@lezer/highlight";
 import { livePreviewPlugin, yamlFoldField } from "./live-preview.js";
 
 const markdownHighlightStyle = HighlightStyle.define([
-  { tag: tags.heading, fontWeight: "700", color: "#1f2328" },
+  { tag: tags.heading, fontWeight: "700", color: "var(--text)" },
   { tag: tags.strong, fontWeight: "700" },
   { tag: tags.emphasis, fontStyle: "italic" },
-  { tag: tags.link, color: "#0969da", textDecoration: "underline" },
-  { tag: tags.url, color: "#59636e" },
+  { tag: tags.link, color: "var(--accent)", textDecoration: "underline" },
+  { tag: tags.url, color: "var(--muted)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
-  { tag: tags.quote, color: "#57606a" },
-  { tag: tags.meta, color: "#6e7781" }
+  { tag: tags.quote, color: "var(--muted)" },
+  { tag: tags.meta, color: "var(--muted)" }
 ]);
 
 export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExtensions = [] }) {
