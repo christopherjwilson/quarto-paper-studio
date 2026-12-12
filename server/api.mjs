@@ -91,6 +91,37 @@ function sanitizeFilename(name) {
   return cleaned || `figure_${Date.now()}.png`;
 }
 
+const execFileGitAsync = promisify(execFile);
+
+async function runGit(cwd, args) {
+  const { stdout, stderr } = await execFileGitAsync("git", args, {
+    cwd,
+    maxBuffer: 10 * 1024 * 1024
+  });
+  return { stdout: String(stdout || ""), stderr: String(stderr || "") };
+}
+
+async function getGitRepoRoot(dir) {
+  if (!dir) return null;
+  try {
+    const { stdout } = await runGit(dir, ["rev-parse", "--show-toplevel"]);
+    const root = stdout.trim();
+    return root || null;
+  } catch {
+    return null;
+  }
+}
+
+function formatTimestampedMessage(rawMessage) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const clean = String(rawMessage || "").trim();
+  if (!clean) return `[${stamp}] Revision snapshot`;
+  if (/^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]/.test(clean)) return clean;
+  return `[${stamp}] ${clean}`;
+}
+
 export function createApiServer({ getActiveDoc, switchDocument, templatesDir, state, onShutdown }) {
   async function runZenity(args) {
     try {
@@ -291,6 +322,130 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent }, origin);
         return;
       }
+
+      if (req.method === "GET" && reqUrl.pathname === "/git/status") {
+    const { qmdPath, projectDir } = getActiveDoc();
+    if (!projectDir) {
+      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    sendJson(res, 200, {
+      hasDoc: Boolean(qmdPath),
+      isRepo: Boolean(repoRoot),
+      repoRoot,
+      filePath: qmdPath || null
+    }, origin);
+    return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/git/init") {
+    const { projectDir } = getActiveDoc();
+    if (!projectDir) {
+      sendJson(res, 400, { error: "No active document folder" }, origin);
+      return;
+    }
+    const existingRoot = await getGitRepoRoot(projectDir);
+    if (existingRoot) {
+      sendJson(res, 200, { ok: true, alreadyRepo: true, repoRoot: existingRoot }, origin);
+      return;
+    }
+    await runGit(projectDir, ["init"]);
+    const gitignorePath = path.join(projectDir, ".gitignore");
+    try {
+      await fs.access(gitignorePath);
+    } catch {
+      await fs.writeFile(gitignorePath, ".quarto/\n_freeze/\n*.html\n*.pdf\n*.docx\n", "utf8");
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    sendJson(res, 200, { ok: true, alreadyRepo: false, repoRoot }, origin);
+    return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/git/commit") {
+    const { qmdPath, projectDir } = getActiveDoc();
+    if (!qmdPath || !projectDir) {
+      sendJson(res, 400, { error: "No active document open" }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    if (!repoRoot) {
+      sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
+      return;
+    }
+    const body = await readJsonBody(req);
+    const message = formatTimestampedMessage(body.message);
+    const relFile = path.relative(repoRoot, qmdPath);
+    await runGit(repoRoot, ["add", "--", relFile]);
+    const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "--", relFile]);
+    if (!statusOut.trim()) {
+      sendJson(res, 200, { ok: true, noChanges: true, message }, origin);
+      return;
+    }
+    await runGit(repoRoot, ["commit", "-m", message, "--", relFile]);
+    const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
+    sendJson(res, 200, { ok: true, noChanges: false, commit: revOut.trim(), message }, origin);
+    return;
+  }
+
+  if (req.method === "GET" && reqUrl.pathname === "/git/history") {
+    const { qmdPath, projectDir } = getActiveDoc();
+    if (!qmdPath || !projectDir) {
+      sendJson(res, 200, { isRepo: false, commits: [] }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    if (!repoRoot) {
+      sendJson(res, 200, { isRepo: false, commits: [] }, origin);
+      return;
+    }
+    const relFile = path.relative(repoRoot, qmdPath);
+    const sep = "||";
+    const recSep = "---QPS-COMMIT---";
+    const { stdout } = await runGit(repoRoot, [
+      "log",
+      "--follow",
+      `-n`,
+      "50",
+      `--format=${recSep}%h${sep}%ad${sep}%s`,
+      "--date=iso",
+      "--",
+      relFile
+    ]);
+    const commits = stdout
+      .split(recSep)
+      .map((chunk) => chunk.trim())
+      .filter(Boolean)
+      .map((chunk) => {
+        const [hash, date, ...rest] = chunk.split(sep);
+        return {
+          hash: (hash || "").trim(),
+          date: (date || "").trim(),
+          message: rest.join(sep).trim()
+        };
+      });
+    sendJson(res, 200, { isRepo: true, repoRoot, commits }, origin);
+    return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/git/restore") {
+    const { qmdPath, projectDir } = getActiveDoc();
+    const body = await readJsonBody(req);
+    const hash = String(body.hash || "").trim();
+    if (!qmdPath || !projectDir || !/^[0-9a-fA-F]{4,40}$/.test(hash)) {
+      sendJson(res, 400, { error: "Invalid restore request" }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    if (!repoRoot) {
+      sendJson(res, 400, { error: "Folder is not a Git repository" }, origin);
+      return;
+    }
+    const relFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
+    const { stdout: content } = await runGit(repoRoot, ["show", `${hash}:${relFile}`]);
+    sendJson(res, 200, { ok: true, hash, content }, origin);
+    return;
+  }
 
       if (req.method === "POST" && reqUrl.pathname === "/export") {
         const { qmdPath, projectDir } = getActiveDoc();

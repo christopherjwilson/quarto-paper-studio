@@ -1,3 +1,11 @@
+
+function reloadPreviewFrame() {
+  const frame = document.querySelector("#preview-pane iframe, #preview-frame, iframe");
+  if (frame) {
+    frame.src = `http://127.0.0.1:4203/?t=${Date.now()}`;
+  }
+}
+
 // app/src/main.js
 import { EditorView } from "@codemirror/view";
 import { createQuartoEditor } from "./editor.js";
@@ -234,6 +242,7 @@ async function waitForPreviewReady(timeoutMs = 15000) {
 }
 
 async function loadDocumentIntoEditor({ path: docPath, content }) {
+  reloadPreviewFrame();
   hasOpenDoc = true;
   savedContent = content || "";
   titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
@@ -278,7 +287,8 @@ async function handleFileAction(endpoint, payload = {}) {
       statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
       return;
     }
-    await loadDocumentIntoEditor(data);
+    await reloadPreviewFrame();
+      loadDocumentIntoEditor(data);
   } catch (err) {
     statusEl.textContent = `File error: ${err.message}`;
     window.alert(`Could not open/create file:\n${err.message}`);
@@ -409,7 +419,8 @@ async function init() {
       titleEl.textContent = "Quarto Paper Studio";
       statusEl.textContent = "No file open";
     } else {
-      await loadDocumentIntoEditor(data);
+      await reloadPreviewFrame();
+      loadDocumentIntoEditor(data);
     }
   } catch (err) {
     statusEl.textContent = `Load error: ${err.message}`;
@@ -544,3 +555,168 @@ document.getElementById("btn-appearance").addEventListener("click", () => {
 });
 
 init();
+
+
+const gitHistoryBtn = document.getElementById("btn-git-history");
+const gitModal = document.getElementById("git-history-modal");
+const gitCloseBtn = document.getElementById("btn-close-git-history");
+const gitStatusEl = document.getElementById("git-repo-status");
+const gitInitPanel = document.getElementById("git-init-panel");
+const gitInitBtn = document.getElementById("btn-git-init");
+const gitCommitPanel = document.getElementById("git-commit-panel");
+const gitCommitNote = document.getElementById("git-commit-note");
+const gitCommitBtn = document.getElementById("btn-git-commit");
+const gitCommitList = document.getElementById("git-commit-list");
+
+async function refreshGitHistoryModal() {
+  if (!gitStatusEl || !gitCommitList) return;
+  gitStatusEl.textContent = "Checking repository status...";
+  gitCommitList.innerHTML = "";
+  try {
+    const stRes = await fetch(`${API_BASE}/git/status`, { cache: "no-store" });
+    const st = await stRes.json();
+    if (!st.hasDoc) {
+      gitStatusEl.textContent = "Open or create a .qmd document first.";
+      gitInitPanel?.classList.add("hidden");
+      gitCommitPanel?.classList.add("hidden");
+      return;
+    }
+    if (!st.isRepo) {
+      gitStatusEl.textContent = `No Git repository found in ${st.repoRoot || "the document folder"}.`;
+      gitInitPanel?.classList.remove("hidden");
+      gitCommitPanel?.classList.add("hidden");
+      gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
+      return;
+    }
+    gitStatusEl.textContent = `Git repository detected: ${st.repoRoot}`;
+    gitInitPanel?.classList.add("hidden");
+    gitCommitPanel?.classList.remove("hidden");
+
+    const histRes = await fetch(`${API_BASE}/git/history`, { cache: "no-store" });
+    const hist = await histRes.json();
+    const commits = hist.commits || [];
+    if (!commits.length) {
+      gitCommitList.textContent = "No commits recorded yet for this document.";
+      return;
+    }
+    for (const c of commits) {
+      const row = document.createElement("div");
+      row.className = "git-commit-row";
+
+      const info = document.createElement("div");
+      const msg = document.createElement("div");
+      msg.textContent = c.message;
+      const meta = document.createElement("div");
+      meta.className = "git-commit-meta";
+      meta.textContent = `${c.hash} · ${c.date}`;
+      info.appendChild(msg);
+      info.appendChild(meta);
+
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.textContent = "Restore";
+      restoreBtn.addEventListener("click", async () => {
+        const rRes = await fetch(`${API_BASE}/git/restore`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hash: c.hash })
+        });
+        const rData = await rRes.json();
+        if (!rRes.ok || !rData.ok) {
+          alert(`Could not restore revision: ${rData.error || "Unknown error"}`);
+          return;
+        }
+        if (view) {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: rData.content }
+          });
+        }
+        gitModal?.classList.add("hidden");
+      });
+
+      row.appendChild(info);
+      row.appendChild(restoreBtn);
+      gitCommitList.appendChild(row);
+    }
+  } catch (err) {
+    gitStatusEl.textContent = `Error checking Git status: ${err.message}`;
+  }
+}
+
+if (gitHistoryBtn && gitModal) {
+  gitHistoryBtn.addEventListener("click", () => {
+    gitModal.classList.remove("hidden");
+    refreshGitHistoryModal();
+  });
+}
+
+if (gitCloseBtn && gitModal) {
+  gitCloseBtn.addEventListener("click", () => gitModal.classList.add("hidden"));
+}
+
+if (gitInitBtn) {
+  gitInitBtn.addEventListener("click", async () => {
+    const res = await fetch(`${API_BASE}/git/init`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      alert(`Could not initialize Git repository: ${data.error || "Unknown error"}`);
+      return;
+    }
+    await refreshGitHistoryModal();
+  });
+}
+
+if (gitCommitBtn) {
+  gitCommitBtn.addEventListener("click", async () => {
+    if (typeof saveDocument === "function") {
+      await saveDocument();
+    }
+    const message = gitCommitNote ? gitCommitNote.value : "";
+    const res = await fetch(`${API_BASE}/git/commit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      alert(`Could not commit revision: ${data.error || "Unknown error"}`);
+      return;
+    }
+    if (gitCommitNote) gitCommitNote.value = "";
+    await refreshGitHistoryModal();
+  });
+}
+
+// Capture-phase delegated handler for the Git popover
+document.addEventListener("click", (e) => {
+  const toggleBtn = e.target && e.target.closest ? e.target.closest("#btn-git-panel") : null;
+  const closeBtn = e.target && e.target.closest ? e.target.closest("#btn-close-git-history") : null;
+  if (!toggleBtn && !closeBtn) return;
+
+  const panel = document.getElementById("git-history-modal");
+  if (!panel) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+
+  panel.classList.add("git-popover");
+  panel.style.position = "fixed";
+  panel.style.top = "72px";
+  panel.style.right = "16px";
+  panel.style.zIndex = "9999";
+  panel.style.width = "min(440px, calc(100vw - 32px))";
+
+  if (closeBtn) {
+    panel.classList.add("hidden");
+    panel.style.display = "none";
+    return;
+  }
+
+  const isCurrentlyHidden = panel.classList.contains("hidden") || panel.style.display === "none" || getComputedStyle(panel).display === "none";
+  panel.classList.toggle("hidden", !isCurrentlyHidden);
+  panel.style.display = isCurrentlyHidden ? "block" : "none";
+
+  if (isCurrentlyHidden && typeof refreshGitHistoryModal === "function") {
+    refreshGitHistoryModal();
+  }
+}, true);

@@ -27,7 +27,7 @@ export function createAppServer({ appDir }) {
     const resolved = path.resolve(rootDir, relPath);
 
     if (resolved !== rootDir && !resolved.startsWith(rootDir + path.sep)) {
-      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.writeHead(403, { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" });
       res.end("Forbidden");
       return;
     }
@@ -35,13 +35,13 @@ export function createAppServer({ appDir }) {
     try {
       const data = await fs.readFile(resolved);
       const ext = path.extname(resolved).toLowerCase();
-      res.writeHead(200, {
+      res.writeHead(200, { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store",
         "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
         "Cache-Control": "no-store, no-cache, must-revalidate"
       });
       res.end(data);
     } catch {
-      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.writeHead(404, { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" });
       res.end("Not found");
     }
   });
@@ -77,7 +77,7 @@ export function createPreviewGateway({ targetPort, state }) {
 
     proxyReq.on("error", (err) => {
       if (!res.headersSent) {
-        res.writeHead(502, { "Content-Type": "text/plain" });
+        res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" });
       }
       res.end(`Quarto preview server not ready (${err.message})`);
     });
