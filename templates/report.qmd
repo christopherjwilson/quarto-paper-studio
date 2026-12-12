@@ -1,0 +1,19 @@
+---
+title: "Untitled Report"
+author: ""
+date: today
+number-sections: true
+toc: true
+format:
+  html:
+    theme: cosmo
+    html-math-method: katex
+---
+
+# Executive Summary
+
+# Background
+
+# Analysis
+
+# Recommendations

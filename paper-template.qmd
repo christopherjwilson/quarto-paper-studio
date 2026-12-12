@@ -5,7 +5,7 @@ author: Jane Doe
 affiliation: Department of Computational Methods
 abstract: This template demonstrates inline editing, citation lookup, cross-references, and mathematical notation in a local Quarto document.
 bibliography: references.bib
-number-sections: true
+number-sections: false
 toc: true
 format:
   html:

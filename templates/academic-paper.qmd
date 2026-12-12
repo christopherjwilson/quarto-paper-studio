@@ -1,0 +1,22 @@
+---
+title: "Untitled Paper"
+subtitle: ""
+author: ""
+affiliation: ""
+abstract: ""
+bibliography: references.bib
+number-sections: true
+toc: false
+format:
+  html:
+    theme: cosmo
+    html-math-method: katex
+---
+
+# Introduction {#sec-intro}
+
+# Methods {#sec-methods}
+
+# Results {#sec-results}
+
+# Discussion {#sec-discussion}
