@@ -1,0 +1,112 @@
+---
+title: "Presentation Title"
+subtitle: "Presentation Subtitle"
+author: "Author Name"
+institute: "Organization"
+date: today
+format:
+  revealjs:
+    slide-level: 2
+    theme: default
+    css: studio-theme.css
+    slide-number: "c/t"
+    transition: none
+    controls: true
+    progress: true
+    center: false
+    scrollable: false
+---
+
+## Title + Bullets
+
+::: {.editable}
+- Use this standard layout for core talking points and structured takeaways
+- Click any text or bullet directly on the slide to edit in place
+- Press Tab or Shift+Tab to nest or outdent sub-bullets
+:::
+
+# Section Header
+
+Section overview or transition note
+
+## Hero Statement
+
+::: {.editable}
+A concise **statement** or positioning summary that commands attention across the full canvas.
+:::
+
+## Two-Column Comparison
+
+:::: {.columns}
+::: {.column width="50%" .editable}
+**Primary Approach**
+
+- Clear, scannable supporting point
+- Direct evidence or key context
+:::
+::: {.column width="50%" .editable}
+**Alternative Approach**
+
+- Contrasting perspective or trade-off
+- Actionable takeaway for the audience
+:::
+::::
+
+## Split Showcase
+
+:::: {.columns}
+::: {.column width="55%" .editable}
+**Lead with visual clarity.**
+
+Pair a bold headline and narrative summary on the left with a diagram, chart, or key takeaways on the right.
+:::
+::: {.column width="45%" .editable}
+- Key takeaway or supporting metric
+- Secondary highlight or call to action
+:::
+::::
+
+## Key Numbers
+
+:::: {.columns .studio-metrics-grid}
+::: {.column width="33%" .editable}
+**300+**
+
+Projects delivered across research and industry
+:::
+::: {.column width="33%" .editable}
+**150**
+
+Active collaborators and contributors
+:::
+::: {.column width="33%" .editable}
+**8**
+
+Global partner institutions
+:::
+::::
+
+## Team & Highlights
+
+:::: {.columns .studio-cards-grid}
+::: {.column width="25%" .editable}
+**CARD ONE**
+
+Role, category, or concise summary
+:::
+::: {.column width="25%" .editable}
+**CARD TWO**
+
+Role, category, or concise summary
+:::
+::: {.column width="25%" .editable}
+**CARD THREE**
+
+Role, category, or concise summary
+:::
+::: {.column width="25%" .editable}
+**CARD FOUR**
+
+Role, category, or concise summary
+:::
+::::
