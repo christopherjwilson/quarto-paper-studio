@@ -783,6 +783,38 @@ if (gitCommitBtn) {
   });
 }
 
+document.addEventListener("click", (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest("#btn-outline") : null;
+  if (!btn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const sidebar = document.getElementById("outline-sidebar");
+  const outlineList = document.getElementById("outline-list");
+  const filesPane = document.getElementById("files-pane");
+  const tabOutline = document.getElementById("tab-sidebar-outline");
+  const tabFiles = document.getElementById("tab-sidebar-files");
+  if (sidebar) {
+    const filesVisible = filesPane && !filesPane.classList.contains("hidden");
+    const sidebarVisible = !sidebar.classList.contains("hidden");
+    if (sidebarVisible && !filesVisible) {
+      sidebar.classList.add("hidden");
+    } else {
+      sidebar.classList.remove("hidden");
+      tabOutline?.classList.add("active");
+      tabOutline?.setAttribute("aria-selected", "true");
+      tabFiles?.classList.remove("active");
+      tabFiles?.setAttribute("aria-selected", "false");
+      outlineList?.classList.remove("hidden");
+      filesPane?.classList.add("hidden");
+      if (typeof outline !== "undefined" && outline && typeof outline.render === "function") {
+        outline.render();
+      }
+    }
+  }
+  document.getElementById("view-menu")?.classList.add("hidden");
+  document.getElementById("file-menu")?.classList.add("hidden");
+}, true);
+
 // Capture-phase delegated handler for the Git popover
 document.addEventListener("click", (e) => {
   const toggleBtn = e.target && e.target.closest ? e.target.closest("#btn-git-panel") : null;
@@ -1275,26 +1307,31 @@ if (saveBtn) {
     setSidebarTab(tab);
   }
 
+  const closeSidebarDrawer = () => {
+    sidebarEl?.classList.add("hidden");
+  };
+
+  const toggleSpecificSidebarTab = (targetTab) => {
+    if (!sidebarEl) return;
+    const isVisible = !sidebarEl.classList.contains("hidden");
+    if (isVisible && activeSidebarTab === targetTab) {
+      closeSidebarDrawer();
+    } else {
+      openSidebarToTab(targetTab);
+    }
+  };
+
   tabOutlineBtn?.addEventListener("click", () => setSidebarTab("outline"));
   tabFilesBtn?.addEventListener("click", () => setSidebarTab("files"));
+  document.getElementById("btn-sidebar-close")?.addEventListener("click", closeSidebarDrawer);
 
   document.getElementById("btn-outline")?.addEventListener("click", () => {
-    if (sidebarEl && !sidebarEl.classList.contains("hidden") && activeSidebarTab !== "outline") {
-      setSidebarTab("outline");
-    } else if (sidebarEl && sidebarEl.classList.contains("hidden") && activeSidebarTab !== "outline") {
-      openSidebarToTab("outline");
-    }
+    toggleSpecificSidebarTab("outline");
     closeAllMenus();
   });
 
   toggleFilesMenuBtn?.addEventListener("click", () => {
-    if (!sidebarEl) return;
-    const isHidden = sidebarEl.classList.contains("hidden");
-    if (isHidden || activeSidebarTab !== "files") {
-      openSidebarToTab("files");
-    } else {
-      sidebarEl.classList.add("hidden");
-    }
+    toggleSpecificSidebarTab("files");
     closeAllMenus();
   });
 

@@ -2174,3 +2174,21 @@ dialog.qps-dialog::backdrop {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+
+.sidebar-close-btn {
+  width: 28px;
+  border: none;
+  border-left: 1px solid var(--border, #d0d7de);
+  background: transparent;
+  color: var(--muted, #59636e);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-close-btn:hover {
+  background: var(--hover-bg, #eaeef2);
+  color: var(--text, #1f2328);
+}
