@@ -1536,3 +1536,67 @@ body.zen-mode #zen-status-pill:hover {
 #zen-status-pill:hover #btn-exit-zen {
   display: inline-block;
 }
+
+/* Rendered & Active-Edit Footnotes */
+.cm-rich-fn {
+  position: relative;
+  top: -0.38em;
+  vertical-align: baseline;
+  display: inline-block;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 5px;
+  margin: 0 2px;
+  border-radius: 999px;
+  color: var(--accent, #0969da);
+  background: var(--cite-bg, #eef4ff);
+  border: 1px solid color-mix(in srgb, var(--accent, #0969da) 28%, transparent);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cm-rich-fn:hover {
+  background: color-mix(in srgb, var(--accent, #0969da) 22%, transparent);
+}
+
+.cm-rich-fn-delim,
+.cm-rich-fn-delim *,
+.cm-rich-fn-edit,
+.cm-rich-fn-edit *,
+.cm-rich-fn-def-label,
+.cm-rich-fn-def-label * {
+  text-decoration: none !important;
+}
+
+.cm-rich-fn-delim {
+  color: var(--muted, #57606a) !important;
+  opacity: 0.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: transparent !important;
+}
+
+.cm-rich-fn-delim .cm-matchingBracket,
+.cm-rich-fn-delim.cm-matchingBracket {
+  background: transparent !important;
+  outline: none !important;
+}
+
+.cm-rich-fn-edit {
+  color: var(--text, #1f2328) !important;
+  background: var(--cite-bg, #eef4ff);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.cm-rich-fn-def-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86em;
+  font-weight: 600;
+  color: var(--accent, #0969da) !important;
+  background: var(--cite-bg, #eef4ff);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
