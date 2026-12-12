@@ -126,10 +126,88 @@ async function saveDocument() {
   }
 }
 
+function ensureBibliographyInYaml(bibFile) {
+  if (!view || !bibFile) return;
+  const current = view.state.doc.toString();
+  const parts = splitFrontmatter(current);
+  const fields = parseYamlFields(parts.frontmatter);
+  if (fields.bibliography && fields.bibliography.trim()) return;
+
+  const nextFm = updateYamlFields(parts.frontmatter, { bibliography: bibFile });
+  const nextDoc = joinFrontmatter(nextFm, parts.body);
+  const pos = view.state.selection.main.head;
+  const delta = nextDoc.length - current.length;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: nextDoc },
+    selection: { anchor: Math.max(0, pos + delta) }
+  });
+}
+
+async function searchZoteroEntries(query) {
+  try {
+    const res = await fetch(`${API_BASE}/zotero/search?q=${encodeURIComponent(query)}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.entries || [];
+  } catch {
+    return [];
+  }
+}
+
+async function syncZoteroKey(citekey) {
+  statusEl.textContent = `Syncing @${citekey} from Zotero...`;
+  try {
+    const res = await fetch(`${API_BASE}/zotero/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ citekey })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Sync failed");
+    ensureBibliographyInYaml(data.bibFile);
+    await refreshBibEntries();
+    statusEl.textContent = data.addedKeys?.length ? `Synced @${citekey} to ${data.bibFile}` : "Unsaved changes";
+  } catch (err) {
+    statusEl.textContent = `Zotero sync error: ${err.message}`;
+  }
+}
+
+async function insertZoteroCayw() {
+  if (!view) return;
+  statusEl.textContent = "Waiting for Zotero picker...";
+  try {
+    const res = await fetch(`${API_BASE}/zotero/cayw`, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Zotero not reachable");
+    if (data.cancelled || !data.citation) {
+      statusEl.textContent = "Ready";
+      return;
+    }
+
+    const { from, to } = view.state.selection.main;
+    view.dispatch({
+      changes: { from, to, insert: data.citation },
+      selection: { anchor: from + data.citation.length },
+      scrollIntoView: true
+    });
+    view.focus();
+
+    ensureBibliographyInYaml(data.bibFile);
+    await refreshBibEntries();
+    statusEl.textContent = data.addedKeys?.length
+      ? `Inserted & synced ${data.addedKeys.length} ref(s) to ${data.bibFile}`
+      : "Unsaved changes";
+  } catch (err) {
+    statusEl.textContent = "Zotero unavailable";
+    window.alert(`Could not reach Zotero Better BibTeX on port 23119.\nMake sure Zotero is open with Better BibTeX installed.\n\n(${err.message})`);
+  }
+}
+
 mountFormattingToolbar({
   container: document.getElementById("toolbar-center"),
   getView: () => view,
-  onUploadImage: uploadAndInsertImage
+  onUploadImage: uploadAndInsertImage,
+  onZoteroCite: insertZoteroCayw
 });
 
 async function init() {
@@ -182,7 +260,11 @@ async function init() {
         statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
       },
       extraExtensions: [
-        createAcademicAutocomplete({ getBibEntries: () => bibEntries }),
+        createAcademicAutocomplete({
+          getBibEntries: () => bibEntries,
+          searchZotero: searchZoteroEntries,
+          onSelectZoteroKey: syncZoteroKey
+        }),
         outlineListener,
         imageDropPasteHandler
       ]
@@ -205,6 +287,9 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
     e.preventDefault();
     setMode(modeIndex + 1);
+  } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    insertZoteroCayw();
   }
 });
 

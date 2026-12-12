@@ -66,7 +66,7 @@ function insertBlock(view, snippet) {
   view.focus();
 }
 
-export function mountFormattingToolbar({ container, getView, onUploadImage }) {
+export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite }) {
   container.innerHTML = `
     <button type="button" data-action="h1" title="Heading 1">H1</button>
     <button type="button" data-action="h2" title="Heading 2">H2</button>
@@ -86,6 +86,7 @@ export function mountFormattingToolbar({ container, getView, onUploadImage }) {
     <button type="button" data-action="math-display" title="Display Math">$$</button>
     <button type="button" data-action="chunk" title="Code Chunk">+ Chunk</button>
     <button type="button" data-action="image" title="Insert Figure">Figure</button>
+    <button type="button" data-action="zotero" title="Insert Citation from Zotero (Ctrl+Shift+C)">Zotero</button>
     <input type="file" id="toolbar-image-input" accept="image/*" style="display:none" />
   `;
 
@@ -155,6 +156,9 @@ export function mountFormattingToolbar({ container, getView, onUploadImage }) {
       }
       case "image":
         fileInput.click();
+        break;
+      case "zotero":
+        if (onZoteroCite) onZoteroCite();
         break;
     }
   });

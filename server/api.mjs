@@ -1,3 +1,4 @@
+import { searchZotero, syncCitekeysToBib, triggerZoteroCayw } from "./zotero.mjs";
 // server/api.mjs
 // Port 4201: Local API for reading/writing .qmd, parsing .bib, uploading images, exporting, and shutdown.
 
@@ -160,6 +161,27 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
         await fs.writeFile(targetFile, Buffer.from(rawBase64, "base64"));
 
         sendJson(res, 200, { ok: true, path: `assets/${safeName}` }, origin);
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/zotero/search") {
+        const q = reqUrl.searchParams.get("q") || "";
+        const result = await searchZotero(q);
+        sendJson(res, 200, result, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/zotero/sync") {
+        const body = await readJsonBody(req);
+        const keys = Array.isArray(body.citekeys) ? body.citekeys : body.citekey ? [body.citekey] : [];
+        const result = await syncCitekeysToBib(keys, { qmdPath, projectDir });
+        sendJson(res, 200, result, origin);
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/zotero/cayw") {
+        const result = await triggerZoteroCayw({ qmdPath, projectDir });
+        sendJson(res, 200, result, origin);
         return;
       }
 
