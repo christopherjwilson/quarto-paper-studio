@@ -7,7 +7,7 @@ import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createMetadataModal } from "./metadata-modal.js";
 import { createAppearanceModal } from "./appearance-modal.js";
-import { appPrompt, appConfirm, appAlert } from "./dialogs.js";
+import { appPrompt, appConfirm, appAlert , appTemplatePicker } from "./dialogs.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
@@ -296,29 +296,56 @@ async function handleFileAction(endpoint, payload = {}) {
   }
 }
 
+let cachedTemplateItems = [];
+
 async function loadTemplatesList() {
   try {
     const res = await fetch(`${API_BASE}/templates`, { cache: "no-store" });
     const data = await res.json();
     const templates = data.templates || [];
+    cachedTemplateItems = Array.isArray(data.templateItems) && data.templateItems.length > 0
+      ? data.templateItems
+      : templates.map((file) => ({
+          file,
+          slug: file.replace(/\.qmd$/, ""),
+          title: file.replace(/\.qmd$/, ""),
+          description: "",
+          format: ""
+        }));
 
-    fileMenuTemplates.innerHTML = "";
-    welcomeTemplateSelect.innerHTML = "";
+    if (fileMenuTemplates) fileMenuTemplates.innerHTML = "";
+    if (welcomeTemplateSelect) welcomeTemplateSelect.innerHTML = "";
 
-    for (const tpl of templates) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = tpl.replace(/\.qmd$/, "");
-      btn.addEventListener("click", () => handleFileAction("/file/new-template", { template: tpl }));
-      fileMenuTemplates.appendChild(btn);
+    for (const item of cachedTemplateItems) {
+      const tpl = item.file;
+      if (fileMenuTemplates) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = item.title || tpl.replace(/\.qmd$/, "");
+        btn.addEventListener("click", () => handleFileAction("/file/new-template", { template: tpl }));
+        fileMenuTemplates.appendChild(btn);
+      }
 
-      const opt = document.createElement("option");
-      opt.value = tpl;
-      opt.textContent = tpl.replace(/\.qmd$/, "");
-      welcomeTemplateSelect.appendChild(opt);
+      if (welcomeTemplateSelect) {
+        const opt = document.createElement("option");
+        opt.value = tpl;
+        opt.textContent = item.title || tpl.replace(/\.qmd$/, "");
+        welcomeTemplateSelect.appendChild(opt);
+      }
     }
   } catch {}
 }
+
+document.getElementById("btn-new-from-template")?.addEventListener("click", async () => {
+  closeAllMenus();
+  if (cachedTemplateItems.length === 0) {
+    await loadTemplatesList();
+  }
+  const chosen = await appTemplatePicker({ templates: cachedTemplateItems });
+  if (chosen) {
+    await handleFileAction("/file/new-template", { template: chosen });
+  }
+});
 
 const viewMenuBtn = document.getElementById("btn-view-menu");
 const viewMenu = document.getElementById("view-menu");

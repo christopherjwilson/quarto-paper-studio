@@ -463,11 +463,40 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
 
       if (req.method === "GET" && reqUrl.pathname === "/templates") {
         let templates = [];
+        const templateItems = [];
         try {
           const files = await fs.readdir(templatesDir);
           templates = files.filter((f) => f.endsWith(".qmd")).sort();
+          for (const file of templates) {
+            const slug = file.replace(/\.qmd$/, "");
+            let title = slug
+              .split(/[-_]+/)
+              .filter(Boolean)
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+              .join(" ");
+            let description = "";
+            let format = "";
+            try {
+              const raw = await fs.readFile(path.join(templatesDir, file), "utf8");
+              const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+              if (fmMatch) {
+                const fm = fmMatch[1];
+                const titleM = fm.match(/^title:\s*["']?(.+?)["']?\s*$/m);
+                const descM = fm.match(/^(?:description|subtitle):\s*["']?(.+?)["']?\s*$/m);
+                const fmtInlineM = fm.match(/^format:\s*([a-zA-Z0-9_-]+)\s*$/m);
+                const fmtBlockM = fm.match(/^format:\s*\r?\n\s+([a-zA-Z0-9_-]+):/m);
+                if (titleM && titleM[1] && !titleM[1].includes("Full Title of the Manuscript")) {
+                  title = titleM[1].trim();
+                }
+                if (descM && descM[1]) description = descM[1].trim();
+                if (fmtInlineM) format = fmtInlineM[1].trim();
+                else if (fmtBlockM) format = fmtBlockM[1].trim();
+              }
+            } catch {}
+            templateItems.push({ file, slug, title, description, format });
+          }
         } catch {}
-        sendJson(res, 200, { templates }, origin);
+        sendJson(res, 200, { templates, templateItems }, origin);
         return;
       }
 
