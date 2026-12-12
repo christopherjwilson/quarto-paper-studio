@@ -1056,3 +1056,15 @@ body {
   line-height: 1.5;
   color: var(--text, #1f2328);
 }
+
+/* Rendered Cross-References */
+.cm-rich-xref {
+  color: var(--xref-color, #8250df);
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.cm-rich-xref:hover {
+  background: var(--xref-bg, #f5f0ff);
+}

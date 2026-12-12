@@ -1,3 +1,4 @@
+import os from "node:os";
 import { searchZotero, syncCitekeysToBib, triggerZoteroCayw } from "./zotero.mjs";
 // server/api.mjs
 // Port 4201: Local API for reading/writing .qmd, parsing .bib, uploading images, exporting, and shutdown.
@@ -90,7 +91,17 @@ function sanitizeFilename(name) {
   return cleaned || `figure_${Date.now()}.png`;
 }
 
-export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
+export function createApiServer({ getActiveDoc, switchDocument, templatesDir, state, onShutdown }) {
+  async function runZenity(args) {
+    try {
+      const { stdout } = await execFileAsync("zenity", args);
+      return stdout.trim();
+    } catch (err) {
+      if (err.code === 1 || err.code === 5) return "";
+      throw err;
+    }
+  }
+
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
@@ -102,17 +113,21 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
 
     try {
       if (req.method === "GET" && reqUrl.pathname === "/__studio_render_mtime") {
+        const { qmdPath, projectDir } = getActiveDoc();
         sendJson(res, 200, { lastRenderCompleteAt: state.getLastRenderCompleteAt() }, origin);
         return;
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/qmd") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath) { sendJson(res, 200, { open: false, path: null, content: "" }, origin); return; }
         const content = await fs.readFile(qmdPath, "utf8");
         sendJson(res, 200, { path: qmdPath, content }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/save") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
         if (typeof body.content !== "string") {
           sendJson(res, 400, { error: "Missing string 'content'" }, origin);
@@ -129,6 +144,8 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/bib") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath) { sendJson(res, 200, { entries: [] }, origin); return; }
         const qmdContent = await fs.readFile(qmdPath, "utf8");
         const bibPaths = extractBibliographyPaths(qmdContent);
         const entries = [];
@@ -147,6 +164,7 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/upload-image") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
         if (!body.dataBase64 || typeof body.dataBase64 !== "string") {
           sendJson(res, 400, { error: "Missing 'dataBase64'" }, origin);
@@ -165,6 +183,7 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/zotero/search") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const q = reqUrl.searchParams.get("q") || "";
         const result = await searchZotero(q);
         sendJson(res, 200, result, origin);
@@ -172,6 +191,7 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/zotero/sync") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
         const keys = Array.isArray(body.citekeys) ? body.citekeys : body.citekey ? [body.citekey] : [];
         const result = await syncCitekeysToBib(keys, { qmdPath, projectDir });
@@ -180,12 +200,100 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/zotero/cayw") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const result = await triggerZoteroCayw({ qmdPath, projectDir });
         sendJson(res, 200, result, origin);
         return;
       }
 
+      if (req.method === "GET" && reqUrl.pathname === "/templates") {
+        let templates = [];
+        try {
+          const files = await fs.readdir(templatesDir);
+          templates = files.filter((f) => f.endsWith(".qmd")).sort();
+        } catch {}
+        sendJson(res, 200, { templates }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/open") {
+        const { projectDir } = getActiveDoc();
+        const defaultDir = (projectDir || path.join(os.homedir(), "Documents")) + path.sep;
+        const selected = await runZenity([
+          "--file-selection",
+          "--title=Open Quarto Document",
+          `--filename=${defaultDir}`,
+          "--file-filter=Quarto Documents (*.qmd) | *.qmd",
+          "--file-filter=All Files | *"
+        ]);
+        if (!selected) {
+          sendJson(res, 200, { ok: true, cancelled: true }, origin);
+          return;
+        }
+        await switchDocument(selected);
+        const content = await fs.readFile(selected, "utf8");
+        sendJson(res, 200, { ok: true, cancelled: false, path: selected, content }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/new-blank") {
+        const { projectDir } = getActiveDoc();
+        const defaultPath = path.join(projectDir || path.join(os.homedir(), "Documents"), "untitled.qmd");
+        let target = await runZenity([
+          "--file-selection",
+          "--save",
+          "--confirm-overwrite",
+          "--title=Save New Blank Quarto Document",
+          `--filename=${defaultPath}`,
+          "--file-filter=Quarto Documents (*.qmd) | *.qmd"
+        ]);
+        if (!target) {
+          sendJson(res, 200, { ok: true, cancelled: true }, origin);
+          return;
+        }
+        if (!target.endsWith(".qmd")) target += ".qmd";
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        const title = path.basename(target, ".qmd").replace(/[-_]+/g, " ");
+        const starter = `---\ntitle: "${title}"\nformat:\n  html:\n    theme: cosmo\n    html-math-method: katex\n---\n\n`;
+        await fs.writeFile(target, starter, "utf8");
+        await switchDocument(target);
+        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: starter }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/new-template") {
+        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const tplName = path.basename(String(body.template || ""));
+        if (!tplName.endsWith(".qmd")) {
+          sendJson(res, 400, { error: "Invalid template name" }, origin);
+          return;
+        }
+        const tplPath = path.join(templatesDir, tplName);
+        const tplContent = await fs.readFile(tplPath, "utf8");
+        const defaultPath = path.join(projectDir || path.join(os.homedir(), "Documents"), tplName);
+        let target = await runZenity([
+          "--file-selection",
+          "--save",
+          "--confirm-overwrite",
+          "--title=Save New Document From Template",
+          `--filename=${defaultPath}`,
+          "--file-filter=Quarto Documents (*.qmd) | *.qmd"
+        ]);
+        if (!target) {
+          sendJson(res, 200, { ok: true, cancelled: true }, origin);
+          return;
+        }
+        if (!target.endsWith(".qmd")) target += ".qmd";
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, tplContent, "utf8");
+        await switchDocument(target);
+        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent }, origin);
+        return;
+      }
+
       if (req.method === "POST" && reqUrl.pathname === "/export") {
+        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
         const format = body.format;
         if (format !== "pdf" && format !== "typst" && format !== "docx") {
