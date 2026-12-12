@@ -1068,3 +1068,15 @@ body {
 .cm-rich-xref:hover {
   background: var(--xref-bg, #f5f0ff);
 }
+
+/* Ensure headings always receive direct pointer clicks */
+.cm-content .cm-line {
+position: relative;
+pointer-events: auto;
+}
+.cm-rich-callout,
+.cm-rich-math-block,
+.cm-rich-chunk,
+.cm-rich-table-wrap {
+clear: both;
+}
