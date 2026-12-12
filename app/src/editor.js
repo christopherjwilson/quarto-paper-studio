@@ -1,7 +1,9 @@
 // app/src/editor.js
 // Mounts a continuous CodeMirror 6 EditorView configured for Quarto Markdown.
 
-import { EditorState } from "@codemirror/state";
+import { EditorState, Compartment } from "@codemirror/state";
+
+export const editableCompartment = new Compartment();
 import { EditorView, keymap, highlightActiveLine, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { syntaxHighlighting, HighlightStyle, bracketMatching } from "@codemirror/language";
@@ -32,6 +34,7 @@ export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExten
   const state = EditorState.create({
     doc: initialDoc,
     extensions: [
+      editableCompartment.of(EditorView.editable.of(true)),
       history(),
       drawSelection(),
       highlightActiveLine(),

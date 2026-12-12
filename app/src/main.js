@@ -1,6 +1,7 @@
 // app/src/main.js
 import { EditorView } from "@codemirror/view";
-import { createQuartoEditor } from "./editor.js";
+import { createQuartoEditor, editableCompartment } from "./editor.js";
+import { createSlideEditorController, isRevealJsDocument } from "./slide-editor.js";
 import { setBibEntriesEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
@@ -11,7 +12,8 @@ import { appPrompt, appConfirm, appAlert , appTemplatePicker } from "./dialogs.j
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
-const MODES = ["split", "edit", "preview"];
+const MODES = ["split", "edit", "preview", "slides"];
+let slideEditor = null;
 
 let modeIndex = 1;
 let savedContent = "";
@@ -32,19 +34,48 @@ const outline = createOutlineController({
   getView: () => view
 });
 
+function syncRevealJsModeAvailability(docText) {
+  const isSlides = isRevealJsDocument(docText);
+  const slidesBtn = document.getElementById("btn-mode-slides");
+  if (slidesBtn) slidesBtn.classList.toggle("hidden", !isSlides);
+  if (!isSlides && MODES[modeIndex] === "slides") {
+    setMode(1);
+  }
+}
+
 function setMode(idx) {
-  modeIndex = idx % MODES.length;
+  const docText = view ? view.state.doc.toString() : savedContent;
+  const allowSlides = isRevealJsDocument(docText);
+  let targetIdx = idx % MODES.length;
+  if (MODES[targetIdx] === "slides" && !allowSlides) {
+    targetIdx = 0;
+  }
+  modeIndex = targetIdx;
   const mode = MODES[modeIndex];
-  document.body.classList.remove("mode-split", "mode-edit", "mode-preview");
+  const isSlideMode = mode === "slides";
+
+  document.body.classList.remove("mode-split", "mode-edit", "mode-preview", "mode-slides");
   document.body.classList.add(`mode-${mode}`);
   document.querySelectorAll(".mode-seg-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
+
+  if (view) {
+    view.dispatch({
+      effects: editableCompartment.reconfigure(EditorView.editable.of(!isSlideMode))
+    });
+    requestAnimationFrame(() => view.requestMeasure());
+  }
+
+  if (slideEditor) {
+    slideEditor.setActive(isSlideMode);
+  }
+
   if (mode !== "edit" && typeof syncPreviewPane === "function") {
     syncPreviewPane(false);
   }
-  if (view) {
-    requestAnimationFrame(() => view.requestMeasure());
+  if (isSlideMode && !previewState.htmlExists && !previewState.isRendering && typeof renderDocument === "function") {
+    renderDocument({ openPreviewIfHidden: false });
   }
 }
 
@@ -240,8 +271,9 @@ async function loadDocumentIntoEditor({ path: docPath, content }) {
   titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
   welcomeScreen.classList.add("hidden");
 
-  // Always open in editor-only view so editing starts immediately
-  setMode(1);
+  syncRevealJsModeAvailability(savedContent);
+  // Open Reveal.js decks directly in exclusive Slide Editor mode; open papers in Edit mode
+  setMode(isRevealJsDocument(savedContent) ? MODES.indexOf("slides") : 1);
 
   if (view) {
     view.dispatch({
@@ -384,6 +416,27 @@ document.getElementById("welcome-from-template").addEventListener("click", () =>
   if (tpl) handleFileAction("/file/new-template", { template: tpl });
 });
 
+
+slideEditor = createSlideEditorController({
+  API_BASE,
+  previewFrame,
+  previewPane: document.getElementById("preview-pane"),
+  getQmd: () => (view ? view.state.doc.toString() : savedContent),
+  async applyQmdUpdate(nextQmd, opts = {}) {
+    if (!view || !hasOpenDoc) return;
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: nextQmd }
+    });
+    const ok = await saveDocument({ skipAutoRender: true });
+    if (ok && opts.autoRender && typeof renderDocument === "function") {
+      await renderDocument({ openPreviewIfHidden: false });
+    }
+  },
+  appConfirm,
+  appAlert,
+  appPrompt
+});
+
 async function init() {
   try {
     await loadTemplatesList();
@@ -428,6 +481,7 @@ async function init() {
       initialDoc: data.content || "",
       onDocChange(current) {
         if (!hasOpenDoc) return;
+        syncRevealJsModeAvailability(current);
         const dirty = current !== savedContent;
         saveBtn.disabled = !dirty;
         statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
@@ -1005,6 +1059,9 @@ function loadPreviewIframe(url, preserveScroll = false) {
       try {
         previewFrame.contentWindow?.scrollTo(0, prevScrollY);
       } catch {}
+    }
+    if (slideEditor) {
+      slideEditor.onPreviewIframeLoaded();
     }
   };
 
