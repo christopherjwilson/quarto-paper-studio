@@ -1,12 +1,12 @@
 ---
-title: "Reproducible Academic Workflows with Quarto"
-subtitle: "A Local Visual Editing Prototype"
-author: "Jane Doe"
-affiliation: "Department of Computational Methods"
-abstract: "This template demonstrates inline editing, citation lookup, cross-references, and mathematical notation in a local Quarto document."
+title: Reproducible Academic Workflows with Quarto
+subtitle: A Local Visual Editing Prototype
+author: Jane Doe
+affiliation: Department of Computational Methods
+abstract: This template demonstrates inline editing, citation lookup, cross-references, and mathematical notation in a local Quarto document.
 bibliography: references.bib
-number-sections: true
-toc: false
+number-sections: false
+toc: true
 format:
   html:
     theme: cosmo
