@@ -91,6 +91,99 @@ function sanitizeFilename(name) {
   return cleaned || `figure_${Date.now()}.png`;
 }
 
+function resolveWithinDir(baseDir, targetRel) {
+  if (!baseDir) throw new Error("No active project folder");
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, String(targetRel || ""));
+  if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(resolvedBase + path.sep)) {
+    throw new Error("Path must stay inside the workspace folder");
+  }
+  return resolvedTarget;
+}
+
+const SKIP_DIRS = new Set([".git", ".quarto", "node_modules", "_freeze", "_output", "_site"]);
+
+async function listWorkspaceQmdFiles(projectDir) {
+  if (!projectDir) return [];
+  const root = path.resolve(projectDir);
+  const results = [];
+
+  async function walk(currentDir, depth) {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name) || entry.name.endsWith("_files")) {
+          continue;
+        }
+        await walk(fullPath, depth + 1);
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".qmd")) {
+        let mtimeMs = 0;
+        let size = 0;
+        try {
+          const st = await fs.stat(fullPath);
+          mtimeMs = st.mtimeMs;
+          size = st.size;
+        } catch {}
+        const relPath = path.relative(root, fullPath).split(path.sep).join("/");
+        results.push({
+          name: entry.name,
+          relPath,
+          path: fullPath,
+          mtimeMs,
+          size
+        });
+      }
+    }
+  }
+
+  await walk(root, 0);
+  results.sort((a, b) => {
+    const aDepth = a.relPath.split("/").length;
+    const bDepth = b.relPath.split("/").length;
+    if (aDepth !== bDepth) return aDepth - bDepth;
+    return a.relPath.localeCompare(b.relPath);
+  });
+  return results;
+}
+
+function formatPorcelainLabel(code) {
+  if (code === "??") return "Untracked";
+  if (code.includes("A")) return "Added";
+  if (code.includes("D")) return "Deleted";
+  if (code.includes("R")) return "Renamed";
+  if (code.includes("M")) return "Modified";
+  return code || "Changed";
+}
+
+async function buildSyntheticAddedDiff(fullPath, relFile) {
+  try {
+    const st = await fs.stat(fullPath);
+    if (!st.isFile() || st.size > 250 * 1024) {
+      return `--- /dev/null\n+++ b/${relFile}\n@@ -0,0 +1 @@\n+[New file: ${st.size} bytes]`;
+    }
+    const raw = await fs.readFile(fullPath, "utf8");
+    if (raw.includes("\u0000")) {
+      return `--- /dev/null\n+++ b/${relFile}\n@@ -0,0 +1 @@\n+[Binary file]`;
+    }
+    const lines = raw.replace(/\r\n/g, "\n").split("\n");
+    if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    if (lines.length === 0) {
+      return `--- /dev/null\n+++ b/${relFile}\n@@ -0,0 +0,0 @@`;
+    }
+    const body = lines.map((l) => `+${l}`).join("\n");
+    return `--- /dev/null\n+++ b/${relFile}\n@@ -0,0 +1,${lines.length} @@\n${body}`;
+  } catch {
+    return "";
+  }
+}
+
 const execFileGitAsync = promisify(execFile);
 
 async function runGit(cwd, args) {
@@ -371,6 +464,146 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         return;
       }
 
+      if (req.method === "GET" && reqUrl.pathname === "/files") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 200, { hasProject: false, projectDir: null, activePath: null, files: [] }, origin);
+          return;
+        }
+        const files = await listWorkspaceQmdFiles(projectDir);
+        sendJson(res, 200, {
+          hasProject: true,
+          projectDir,
+          activePath: qmdPath || null,
+          files
+        }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/open-path") {
+        const { projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const target = resolveWithinDir(projectDir, body.relPath);
+        const st = await fs.stat(target).catch(() => null);
+        if (!st || !st.isFile()) {
+          sendJson(res, 404, { error: "File not found" }, origin);
+          return;
+        }
+        await switchDocument(target);
+        const content = await fs.readFile(target, "utf8");
+        sendJson(res, 200, { ok: true, path: target, content }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/create-in-workspace") {
+        const { projectDir } = getActiveDoc();
+        const baseDir = projectDir || path.join(os.homedir(), "Documents");
+        const body = await readJsonBody(req);
+        let rawName = String(body.filename || "").trim();
+        if (!rawName) {
+          sendJson(res, 400, { error: "Filename is required" }, origin);
+          return;
+        }
+        if (!rawName.toLowerCase().endsWith(".qmd")) rawName += ".qmd";
+        const target = resolveWithinDir(baseDir, rawName);
+        const exists = await fs.access(target).then(() => true).catch(() => false);
+        if (exists && !body.overwrite) {
+          sendJson(res, 200, { ok: true, exists: true, name: path.basename(target), path: target }, origin);
+          return;
+        }
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        const title = path.basename(target, ".qmd").replace(/[-_]+/g, " ");
+        const starter = `---\ntitle: "${title}"\nformat:\n  html:\n    theme: cosmo\n    html-math-method: katex\n---\n\n`;
+        await fs.writeFile(target, starter, "utf8");
+        await switchDocument(target);
+        sendJson(res, 200, { ok: true, exists: false, path: target, content: starter }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/save-as") {
+        const { projectDir } = getActiveDoc();
+        const baseDir = projectDir || path.join(os.homedir(), "Documents");
+        const body = await readJsonBody(req);
+        if (typeof body.content !== "string") {
+          sendJson(res, 400, { error: "Missing string 'content'" }, origin);
+          return;
+        }
+        let rawName = String(body.filename || "").trim();
+        if (!rawName) {
+          sendJson(res, 400, { error: "Destination filename is required" }, origin);
+          return;
+        }
+        if (!rawName.toLowerCase().endsWith(".qmd")) rawName += ".qmd";
+        const target = resolveWithinDir(baseDir, rawName);
+        const exists = await fs.access(target).then(() => true).catch(() => false);
+        if (exists && !body.overwrite) {
+          sendJson(res, 200, { ok: true, exists: true, name: path.basename(target), path: target }, origin);
+          return;
+        }
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        state.clearReloadSuppression();
+        await fs.writeFile(target, body.content, "utf8");
+        await switchDocument(target);
+        sendJson(res, 200, { ok: true, exists: false, path: target, content: body.content }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/rename") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const oldTarget = resolveWithinDir(projectDir, body.oldRelPath);
+        let newRaw = String(body.newName || "").trim();
+        if (!newRaw) {
+          sendJson(res, 400, { error: "New filename is required" }, origin);
+          return;
+        }
+        if (!newRaw.toLowerCase().endsWith(".qmd")) newRaw += ".qmd";
+        const newTarget = resolveWithinDir(path.dirname(oldTarget), path.basename(newRaw));
+        resolveWithinDir(projectDir, path.relative(projectDir, newTarget));
+
+        if (oldTarget === newTarget) {
+          sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasActive: oldTarget === qmdPath }, origin);
+          return;
+        }
+        const destExists = await fs.access(newTarget).then(() => true).catch(() => false);
+        if (destExists) {
+          sendJson(res, 409, { error: `A file named "${path.basename(newTarget)}" already exists` }, origin);
+          return;
+        }
+        await fs.rename(oldTarget, newTarget);
+        const wasActive = Boolean(qmdPath && path.resolve(qmdPath) === oldTarget);
+        if (wasActive) {
+          await switchDocument(newTarget);
+        }
+        sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasActive }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/delete") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const target = resolveWithinDir(projectDir, body.relPath);
+        if (qmdPath && path.resolve(qmdPath) === target) {
+          sendJson(res, 400, { error: "Switch to another file before deleting the active document" }, origin);
+          return;
+        }
+        await fs.unlink(target);
+        sendJson(res, 200, { ok: true, deletedPath: target }, origin);
+        return;
+      }
+
       if (req.method === "GET" && reqUrl.pathname === "/git/status") {
     const { qmdPath, projectDir } = getActiveDoc();
     if (!projectDir) {
@@ -433,6 +666,96 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
     await runGit(repoRoot, ["commit", "-m", message, "--", relFile]);
     const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
     sendJson(res, 200, { ok: true, noChanges: false, commit: revOut.trim(), message }, origin);
+    return;
+  }
+
+  if (req.method === "GET" && reqUrl.pathname === "/git/diff") {
+    const { qmdPath, projectDir } = getActiveDoc();
+    if (!qmdPath || !projectDir) {
+      sendJson(res, 200, { isRepo: false, changedFiles: [], diffText: "" }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    if (!repoRoot) {
+      sendJson(res, 200, { isRepo: false, changedFiles: [], diffText: "" }, origin);
+      return;
+    }
+
+    const activeRelFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
+    const requestedFile = reqUrl.searchParams.get("file");
+    let targetRelFile = activeRelFile;
+    if (requestedFile) {
+      const resolvedReq = resolveWithinDir(repoRoot, requestedFile);
+      targetRelFile = path.relative(repoRoot, resolvedReq).split(path.sep).join("/");
+    }
+
+    const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "-uall"]);
+    const changedFiles = statusOut
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const code = line.slice(0, 2);
+        let rel = line.slice(3).trim();
+        if (rel.includes(" -> ")) rel = rel.split(" -> ").pop().trim();
+        rel = rel.replace(/^"|"$/g, "");
+        return {
+          code: code.trim() || "M",
+          label: formatPorcelainLabel(code),
+          relPath: rel,
+          isCurrent: rel === activeRelFile
+        };
+      })
+      .filter((f) => {
+        if (f.isCurrent) return true;
+        if (f.code === "??" && (
+          f.relPath.startsWith("_extensions/") ||
+          f.relPath.startsWith(".quarto/") ||
+          f.relPath.startsWith("_freeze/") ||
+          /(^|\/)[^/]+_files\//.test(f.relPath)
+        )) {
+          return false;
+        }
+        return true;
+      });
+
+    changedFiles.sort((a, b) => (a.isCurrent === b.isCurrent ? a.relPath.localeCompare(b.relPath) : a.isCurrent ? -1 : 1));
+
+    let hasHead = false;
+    try {
+      await runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]);
+      hasHead = true;
+    } catch {}
+
+    let diffText = "";
+    const targetEntry = changedFiles.find((f) => f.relPath === targetRelFile);
+    const isUntracked = Boolean(targetEntry && targetEntry.code === "??");
+
+    if (hasHead && !isUntracked) {
+      try {
+        const { stdout } = await runGit(repoRoot, ["diff", "HEAD", "--", targetRelFile]);
+        diffText = stdout;
+      } catch {}
+    } else if (!hasHead && !isUntracked) {
+      try {
+        const { stdout } = await runGit(repoRoot, ["diff", "--cached", "--", targetRelFile]);
+        diffText = stdout;
+      } catch {}
+    }
+
+    if (!diffText.trim() && (isUntracked || (!hasHead && targetEntry))) {
+      const fullTarget = resolveWithinDir(repoRoot, targetRelFile);
+      diffText = await buildSyntheticAddedDiff(fullTarget, targetRelFile);
+    }
+
+    sendJson(res, 200, {
+      isRepo: true,
+      repoRoot,
+      activeRelFile,
+      targetRelFile,
+      changedFiles,
+      diffText,
+      isUntracked
+    }, origin);
     return;
   }
 

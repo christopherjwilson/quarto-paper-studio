@@ -122,6 +122,7 @@ async function saveDocument(opts) {
 
     savedContent = content;
     refreshBibEntries();
+  if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
     statusEl.textContent = "Saved";
 
     if (!skipAutoRender && typeof isAutoRenderEnabled === "function" && isAutoRenderEnabled()) {
@@ -568,10 +569,102 @@ const gitCommitNote = document.getElementById("git-commit-note");
 const gitCommitBtn = document.getElementById("btn-git-commit");
 const gitCommitList = document.getElementById("git-commit-list");
 
+let selectedGitDiffFile = null;
+
+function renderDiffLines(container, diffText, targetRelFile) {
+  container.innerHTML = "";
+  const cleaned = String(diffText || "").replace(/\r\n/g, "\n");
+  if (!cleaned.trim()) {
+    const empty = document.createElement("div");
+    empty.className = "git-diff-empty";
+    empty.textContent = targetRelFile
+      ? `No uncommitted changes in ${targetRelFile}.`
+      : "No uncommitted changes in the working tree.";
+    container.appendChild(empty);
+    return;
+  }
+  for (const line of cleaned.split("\n")) {
+    const span = document.createElement("span");
+    span.className = "git-diff-line";
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")) {
+      span.classList.add("meta");
+    } else if (line.startsWith("@@")) {
+      span.classList.add("hunk");
+    } else if (line.startsWith("+")) {
+      span.classList.add("add");
+    } else if (line.startsWith("-")) {
+      span.classList.add("del");
+    }
+    span.textContent = line || " ";
+    container.appendChild(span);
+  }
+}
+
+async function refreshGitDiffPreview(overrideFile = null) {
+  const diffSection = document.getElementById("git-diff-section");
+  const unsavedBanner = document.getElementById("git-unsaved-banner");
+  const changedFilesEl = document.getElementById("git-changed-files");
+  const diffViewerEl = document.getElementById("git-diff-viewer");
+  const targetLabelEl = document.getElementById("git-diff-target-label");
+  if (!diffSection || !changedFilesEl || !diffViewerEl) return;
+
+  const isDirty = Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+  if (unsavedBanner) {
+    unsavedBanner.classList.toggle("hidden", !isDirty);
+  }
+
+  try {
+    const fileParam = overrideFile || selectedGitDiffFile;
+    const qs = fileParam ? `?file=${encodeURIComponent(fileParam)}` : "";
+    const res = await fetch(`${API_BASE}/git/diff${qs}`, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok || !data.isRepo) {
+      diffSection.classList.add("hidden");
+      return;
+    }
+
+    diffSection.classList.remove("hidden");
+    selectedGitDiffFile = data.targetRelFile || data.activeRelFile || null;
+    if (targetLabelEl) {
+      targetLabelEl.textContent = selectedGitDiffFile || "";
+    }
+
+    changedFilesEl.innerHTML = "";
+    const files = data.changedFiles || [];
+    for (const f of files) {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "git-file-pill" + (f.relPath === selectedGitDiffFile ? " active" : "");
+      pill.title = `${f.label}: ${f.relPath}`;
+
+      const badge = document.createElement("span");
+      badge.className = "git-file-badge";
+      badge.textContent = f.code;
+
+      const name = document.createElement("span");
+      name.textContent = f.relPath;
+
+      pill.appendChild(badge);
+      pill.appendChild(name);
+      pill.addEventListener("click", () => {
+        selectedGitDiffFile = f.relPath;
+        refreshGitDiffPreview(f.relPath);
+      });
+      changedFilesEl.appendChild(pill);
+    }
+
+    renderDiffLines(diffViewerEl, data.diffText, selectedGitDiffFile);
+  } catch (err) {
+    diffSection.classList.remove("hidden");
+    diffViewerEl.textContent = `Could not load diff: ${err.message}`;
+  }
+}
+
 async function refreshGitHistoryModal() {
   if (!gitStatusEl || !gitCommitList) return;
   gitStatusEl.textContent = "Checking repository status...";
   gitCommitList.innerHTML = "";
+  const diffSection = document.getElementById("git-diff-section");
   try {
     const stRes = await fetch(`${API_BASE}/git/status`, { cache: "no-store" });
     const st = await stRes.json();
@@ -585,12 +678,15 @@ async function refreshGitHistoryModal() {
       gitStatusEl.textContent = `No Git repository found in ${st.repoRoot || "the document folder"}.`;
       gitInitPanel?.classList.remove("hidden");
       gitCommitPanel?.classList.add("hidden");
+      diffSection?.classList.add("hidden");
       gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
       return;
     }
     gitStatusEl.textContent = `Git repository detected: ${st.repoRoot}`;
     gitInitPanel?.classList.add("hidden");
     gitCommitPanel?.classList.remove("hidden");
+    selectedGitDiffFile = null;
+    await refreshGitDiffPreview();
 
     const histRes = await fetch(`${API_BASE}/git/history`, { cache: "no-store" });
     const hist = await histRes.json();
@@ -1135,6 +1231,345 @@ if (saveBtn) {
         e.preventDefault();
         resetZoom();
       }
+    }
+  });
+})();
+
+
+// Save As & Workspace Files Browser
+(() => {
+  const sidebarEl = document.getElementById("outline-sidebar");
+  const outlineListEl = document.getElementById("outline-list");
+  const filesPaneEl = document.getElementById("files-pane");
+  const filesListEl = document.getElementById("files-list");
+  const filesFolderLabel = document.getElementById("files-folder-label");
+  const tabOutlineBtn = document.getElementById("tab-sidebar-outline");
+  const tabFilesBtn = document.getElementById("tab-sidebar-files");
+  const toggleFilesMenuBtn = document.getElementById("btn-files-sidebar");
+  const workspaceFilesMenuBtn = document.getElementById("btn-workspace-files");
+  const saveAsMenuBtn = document.getElementById("btn-save-as");
+  const newWorkspaceFileBtn = document.getElementById("btn-files-new");
+  const gitSaveRefreshBtn = document.getElementById("btn-git-save-refresh");
+
+  let activeSidebarTab = "outline";
+
+  function setSidebarTab(tab) {
+    activeSidebarTab = tab === "files" ? "files" : "outline";
+    const isFiles = activeSidebarTab === "files";
+    tabOutlineBtn?.classList.toggle("active", !isFiles);
+    tabOutlineBtn?.setAttribute("aria-selected", String(!isFiles));
+    tabFilesBtn?.classList.toggle("active", isFiles);
+    tabFilesBtn?.setAttribute("aria-selected", String(isFiles));
+    outlineListEl?.classList.toggle("hidden", isFiles);
+    filesPaneEl?.classList.toggle("hidden", !isFiles);
+    if (isFiles) {
+      refreshFilesList();
+    } else {
+      outline.render();
+    }
+  }
+
+  function openSidebarToTab(tab) {
+    if (!sidebarEl) return;
+    sidebarEl.classList.remove("hidden");
+    setSidebarTab(tab);
+  }
+
+  tabOutlineBtn?.addEventListener("click", () => setSidebarTab("outline"));
+  tabFilesBtn?.addEventListener("click", () => setSidebarTab("files"));
+
+  document.getElementById("btn-outline")?.addEventListener("click", () => {
+    if (sidebarEl && !sidebarEl.classList.contains("hidden") && activeSidebarTab !== "outline") {
+      setSidebarTab("outline");
+    } else if (sidebarEl && sidebarEl.classList.contains("hidden") && activeSidebarTab !== "outline") {
+      openSidebarToTab("outline");
+    }
+    closeAllMenus();
+  });
+
+  toggleFilesMenuBtn?.addEventListener("click", () => {
+    if (!sidebarEl) return;
+    const isHidden = sidebarEl.classList.contains("hidden");
+    if (isHidden || activeSidebarTab !== "files") {
+      openSidebarToTab("files");
+    } else {
+      sidebarEl.classList.add("hidden");
+    }
+    closeAllMenus();
+  });
+
+  workspaceFilesMenuBtn?.addEventListener("click", () => {
+    openSidebarToTab("files");
+    closeAllMenus();
+  });
+
+  async function refreshFilesList() {
+    if (!filesListEl) return;
+    try {
+      const res = await fetch(`${API_BASE}/files`, { cache: "no-store" });
+      const data = await res.json();
+      filesListEl.innerHTML = "";
+
+      if (!data.hasProject) {
+        if (filesFolderLabel) filesFolderLabel.textContent = "No workspace";
+        const li = document.createElement("li");
+        li.className = "outline-empty";
+        li.textContent = "Open or create a file first";
+        filesListEl.appendChild(li);
+        return;
+      }
+
+      if (filesFolderLabel) {
+        const parts = String(data.projectDir || "").split("/").filter(Boolean);
+        filesFolderLabel.textContent = parts[parts.length - 1] || "Workspace";
+        filesFolderLabel.title = data.projectDir || "";
+      }
+
+      const files = data.files || [];
+      if (files.length === 0) {
+        const li = document.createElement("li");
+        li.className = "outline-empty";
+        li.textContent = "No .qmd files in folder";
+        filesListEl.appendChild(li);
+        return;
+      }
+
+      for (const f of files) {
+        const isActive = Boolean(data.activePath && f.path === data.activePath);
+        const li = document.createElement("li");
+        li.className = "file-item" + (isActive ? " active" : "");
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "file-open-btn";
+        openBtn.textContent = f.relPath;
+        openBtn.title = f.relPath;
+        openBtn.addEventListener("click", async () => {
+          if (isActive) return;
+          if (!(await confirmDiscardIfDirty())) return;
+          statusEl.textContent = `Opening ${f.name}...`;
+          try {
+            const oRes = await fetch(`${API_BASE}/file/open-path`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ relPath: f.relPath })
+            });
+            const oData = await oRes.json();
+            if (!oRes.ok) throw new Error(oData.error || "Failed to open file");
+            await loadDocumentIntoEditor(oData);
+            await refreshFilesList();
+          } catch (err) {
+            statusEl.textContent = `Open error: ${err.message}`;
+            await appAlert({ title: "Open File Error", message: err.message });
+          }
+        });
+
+        const actions = document.createElement("span");
+        actions.className = "file-item-actions";
+
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "file-mini-btn";
+        renameBtn.title = "Rename file";
+        renameBtn.textContent = "Rename";
+        renameBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const nextName = await appPrompt({
+            title: "Rename Document",
+            message: `New filename for ${f.name}:`,
+            defaultValue: f.name,
+            confirmLabel: "Rename"
+          });
+          if (!nextName || nextName.trim() === f.name) return;
+          try {
+            const rRes = await fetch(`${API_BASE}/file/rename`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ oldRelPath: f.relPath, newName: nextName.trim() })
+            });
+            const rData = await rRes.json();
+            if (!rRes.ok) throw new Error(rData.error || "Rename failed");
+            if (rData.wasActive && rData.newPath) {
+              titleEl.textContent = rData.newPath.split("/").pop() || titleEl.textContent;
+              if (typeof fetchPreviewStatus === "function") await fetchPreviewStatus();
+            }
+            await refreshFilesList();
+            statusEl.textContent = `Renamed to ${rData.newPath.split("/").pop()}`;
+          } catch (err) {
+            await appAlert({ title: "Rename Failed", message: err.message });
+          }
+        });
+
+        actions.appendChild(renameBtn);
+
+        if (!isActive) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "file-mini-btn danger";
+          delBtn.title = "Delete file";
+          delBtn.textContent = "×";
+          delBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const ok = await appConfirm({
+              title: "Delete Document",
+              message: `Permanently delete "${f.relPath}" from disk?`,
+              confirmLabel: "Delete",
+              danger: true
+            });
+            if (!ok) return;
+            try {
+              const dRes = await fetch(`${API_BASE}/file/delete`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ relPath: f.relPath })
+              });
+              const dData = await dRes.json();
+              if (!dRes.ok) throw new Error(dData.error || "Delete failed");
+              await refreshFilesList();
+              statusEl.textContent = `Deleted ${f.name}`;
+            } catch (err) {
+              await appAlert({ title: "Delete Failed", message: err.message });
+            }
+          });
+          actions.appendChild(delBtn);
+        }
+
+        li.appendChild(openBtn);
+        li.appendChild(actions);
+        filesListEl.appendChild(li);
+      }
+    } catch {}
+  }
+
+  window.__qpsRefreshFiles = refreshFilesList;
+
+  async function createNewWorkspaceFile() {
+    if (!(await confirmDiscardIfDirty())) return;
+    const rawName = await appPrompt({
+      title: "New Quarto Document",
+      message: "Filename in workspace folder (.qmd appended automatically):",
+      defaultValue: "untitled.qmd",
+      placeholder: "methods.qmd",
+      confirmLabel: "Create"
+    });
+    if (!rawName || !rawName.trim()) return;
+
+    try {
+      let res = await fetch(`${API_BASE}/file/create-in-workspace`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: rawName.trim(), overwrite: false })
+      });
+      let data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create file");
+
+      if (data.exists) {
+        const overwrite = await appConfirm({
+          title: "File Already Exists",
+          message: `"${data.name}" already exists in the workspace. Overwrite it?`,
+          confirmLabel: "Overwrite",
+          danger: true
+        });
+        if (!overwrite) return;
+        res = await fetch(`${API_BASE}/file/create-in-workspace`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: rawName.trim(), overwrite: true })
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to overwrite file");
+      }
+
+      await loadDocumentIntoEditor(data);
+      await refreshFilesList();
+    } catch (err) {
+      await appAlert({ title: "Create File Error", message: err.message });
+    }
+  }
+
+  newWorkspaceFileBtn?.addEventListener("click", createNewWorkspaceFile);
+
+  async function saveDocumentAs() {
+    closeAllMenus();
+    if (!view) return;
+    const currentName = (titleEl?.textContent || "untitled.qmd").trim() || "untitled.qmd";
+    const suggested = currentName.endsWith(".qmd") ? currentName : "untitled.qmd";
+    const chosen = await appPrompt({
+      title: "Save Document As",
+      message: "New filename in workspace folder (.qmd appended automatically):",
+      defaultValue: suggested,
+      placeholder: "manuscript-v2.qmd",
+      confirmLabel: "Save As"
+    });
+    if (!chosen || !chosen.trim()) return;
+
+    const content = view.state.doc.toString();
+    statusEl.textContent = "Saving copy...";
+
+    try {
+      let res = await fetch(`${API_BASE}/file/save-as`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: chosen.trim(), content, overwrite: false })
+      });
+      let data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Save As failed");
+
+      if (data.exists) {
+        const overwrite = await appConfirm({
+          title: "Overwrite Existing File",
+          message: `"${data.name}" already exists. Overwrite it with the current document?`,
+          confirmLabel: "Overwrite",
+          danger: true
+        });
+        if (!overwrite) {
+          statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
+          return;
+        }
+        res = await fetch(`${API_BASE}/file/save-as`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: chosen.trim(), content, overwrite: true })
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Save As failed");
+      }
+
+      hasOpenDoc = true;
+      savedContent = content;
+      const newBaseName = (data.path || chosen).split("/").pop() || chosen;
+      titleEl.textContent = newBaseName;
+      saveBtn.disabled = true;
+      statusEl.textContent = `Saved as ${newBaseName}`;
+
+      await refreshBibEntries();
+      if (typeof fetchPreviewStatus === "function") {
+        await fetchPreviewStatus();
+      }
+      await refreshFilesList();
+    } catch (err) {
+      statusEl.textContent = `Save As error: ${err.message}`;
+      await appAlert({ title: "Save As Failed", message: err.message });
+    }
+  }
+
+  saveAsMenuBtn?.addEventListener("click", saveDocumentAs);
+
+  gitSaveRefreshBtn?.addEventListener("click", async () => {
+    if (typeof saveDocument === "function") {
+      await saveDocument({ skipAutoRender: true });
+    }
+    await refreshGitDiffPreview();
+  });
+
+  // Shortcuts: Ctrl+Shift+S (Save As), Ctrl+O (Workspace Files)
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      saveDocumentAs();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      openSidebarToTab("files");
     }
   });
 })();
