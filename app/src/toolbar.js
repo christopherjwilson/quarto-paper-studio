@@ -1,3 +1,4 @@
+import { appPrompt } from "./dialogs.js";
 // app/src/toolbar.js
 // Selection-aware formatting toolbar that dispatches CodeMirror 6 transactions.
 
@@ -112,7 +113,7 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     }
   });
 
-  container.addEventListener("click", (e) => {
+  container.addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
     const view = getView();
@@ -138,9 +139,15 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
         wrapSelection(view, "`", "`", "code");
         break;
       case "link": {
-        const url = window.prompt("URL:", "https://");
+        const url = await appPrompt({
+          title: "Insert Link",
+          message: "Target URL:",
+          defaultValue: "https://",
+          placeholder: "https://example.com",
+          confirmLabel: "Insert"
+        });
         if (!url) return;
-        wrapSelection(view, "[", `](${url})`, "link text");
+        wrapSelection(view, "[", `](${url.trim()})`, "link text");
         break;
       }
       case "ul":
@@ -162,7 +169,14 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
         insertBlock(view, "$$\ny_i = \\beta_0 + \\beta_1 x_i\n$$");
         break;
       case "chunk": {
-        const lang = window.prompt("Code chunk language (r, python, etc.):", "r");
+        const lang = await appPrompt({
+          title: "Insert Code Chunk",
+          message: "Execution engine (or choose a preset below):",
+          defaultValue: "r",
+          placeholder: "r, python, julia, ojs, bash...",
+          confirmLabel: "Insert Chunk",
+          choices: ["r", "python", "julia", "ojs", "bash"]
+        });
         if (!lang) return;
         const cleanLang = lang.trim() || "r";
         const label = nextChunkLabel(view.state.doc.toString());

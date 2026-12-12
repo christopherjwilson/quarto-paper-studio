@@ -7,6 +7,7 @@ import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createMetadataModal } from "./metadata-modal.js";
 import { createAppearanceModal } from "./appearance-modal.js";
+import { appPrompt, appConfirm, appAlert } from "./dialogs.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
@@ -87,7 +88,7 @@ async function uploadAndInsertImage(file) {
     if (!res.ok) throw new Error(uploaded.error || "Upload failed");
 
     const baseName = file.name.replace(/\.[^.]+$/, "");
-    const caption = window.prompt("Figure caption:", baseName) || baseName;
+    const caption = (await appPrompt({ title: "Insert Figure", message: "Figure caption:", defaultValue: baseName, confirmLabel: "Insert" })) || baseName;
     const slug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "figure";
     const snippet = `\n![${caption}](${uploaded.path}){#fig-${slug}}\n`;
 
@@ -209,7 +210,7 @@ async function insertZoteroCayw() {
       : "Unsaved changes";
   } catch (err) {
     statusEl.textContent = "Zotero unavailable";
-    window.alert(`Could not reach Zotero Better BibTeX on port 23119.\nMake sure Zotero is open with Better BibTeX installed.\n\n(${err.message})`);
+    await appAlert({ title: "Zotero Connection Error", message: `Could not reach Zotero Better BibTeX on port 23119.\nMake sure Zotero is open with Better BibTeX installed.\n\n(${err.message})` });
   }
 }
 
@@ -258,16 +259,21 @@ async function loadDocumentIntoEditor({ path: docPath, content }) {
   }
 }
 
-function confirmDiscardIfDirty() {
+async function confirmDiscardIfDirty() {
   if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
-    return window.confirm("You have unsaved changes. Discard them and switch files?");
+    return await appConfirm({
+      title: "Unsaved Changes",
+      message: "You have unsaved changes. Discard them and switch files?",
+      confirmLabel: "Discard Changes",
+      danger: true
+    });
   }
   return true;
 }
 
 async function handleFileAction(endpoint, payload = {}) {
   fileMenu.classList.add("hidden");
-  if (!confirmDiscardIfDirty()) return;
+  if (!(await confirmDiscardIfDirty())) return;
 
   statusEl.textContent = "Waiting for file dialog...";
   try {
@@ -285,7 +291,7 @@ async function handleFileAction(endpoint, payload = {}) {
     await loadDocumentIntoEditor(data);
   } catch (err) {
     statusEl.textContent = `File error: ${err.message}`;
-    window.alert(`Could not open/create file:\n${err.message}`);
+    await appAlert({ title: "File Error", message: `Could not open/create file:\n${err.message}` });
   }
 }
 
@@ -526,7 +532,7 @@ async function exportDoc(format) {
     statusEl.textContent = `Exported ${format.toUpperCase()}`;
   } catch (err) {
     statusEl.textContent = `Export error: ${err.message}`;
-    window.alert(`Export failed:\n${err.message}`);
+    await appAlert({ title: "Export Failed", message: `Export failed:\n${err.message}` });
   }
 }
 
@@ -535,7 +541,7 @@ docxBtn.addEventListener("click", () => exportDoc("docx"));
 
 stopBtn.addEventListener("click", async () => {
   if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
-    if (!window.confirm("You have unsaved edits. Stop server anyway?")) return;
+    if (!(await appConfirm({ title: "Stop Server", message: "You have unsaved edits. Stop server anyway?", confirmLabel: "Stop Server", danger: true }))) return;
   }
   savedContent = view ? view.state.doc.toString() : savedContent;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
@@ -617,7 +623,7 @@ async function refreshGitHistoryModal() {
         });
         const rData = await rRes.json();
         if (!rRes.ok || !rData.ok) {
-          alert(`Could not restore revision: ${rData.error || "Unknown error"}`);
+          await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
           return;
         }
         if (view) {
@@ -653,7 +659,7 @@ if (gitInitBtn) {
     const res = await fetch(`${API_BASE}/git/init`, { method: "POST" });
     const data = await res.json();
     if (!res.ok || !data.ok) {
-      alert(`Could not initialize Git repository: ${data.error || "Unknown error"}`);
+      await appAlert({ title: "Git Init Failed", message: `Could not initialize Git repository: ${data.error || "Unknown error"}` });
       return;
     }
     await refreshGitHistoryModal();
@@ -673,7 +679,7 @@ if (gitCommitBtn) {
     });
     const data = await res.json();
     if (!res.ok || !data.ok) {
-      alert(`Could not commit revision: ${data.error || "Unknown error"}`);
+      await appAlert({ title: "Git Commit Failed", message: `Could not commit revision: ${data.error || "Unknown error"}` });
       return;
     }
     if (gitCommitNote) gitCommitNote.value = "";
