@@ -537,8 +537,8 @@ async function exportDoc(format) {
   }
 }
 
-pdfBtn.addEventListener("click", () => exportDoc("typst"));
-docxBtn.addEventListener("click", () => exportDoc("docx"));
+pdfBtn?.addEventListener("click", () => exportDoc("typst"));
+docxBtn?.addEventListener("click", () => exportDoc("docx"));
 
 stopBtn.addEventListener("click", async () => {
   if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
@@ -1006,7 +1006,7 @@ async function fetchPreviewStatus() {
 
 async function preloadExistingPreviewInBackground(seq) {
   loadedPreviewUrl = null;
-  previewState.lastError = null;
+  if (previewState) previewState.lastError = null;
   if (previewFrame) previewFrame.src = "about:blank";
 
   const st = await fetchPreviewStatus();
