@@ -2192,3 +2192,11 @@ dialog.qps-dialog::backdrop {
   background: var(--hover-bg, #eaeef2);
   color: var(--text, #1f2328);
 }
+
+
+/* Ensure Editor Appearance font family applies across CodeMirror lines */
+.cm-editor .cm-scroller,
+.cm-editor .cm-content,
+.cm-editor .cm-line {
+  font-family: var(--editor-font-family, var(--font-editor, inherit));
+}
