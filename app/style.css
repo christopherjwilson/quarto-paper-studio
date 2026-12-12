@@ -1080,3 +1080,36 @@ pointer-events: auto;
 .cm-rich-table-wrap {
 clear: both;
 }
+
+
+/* Formatting Bar Wrapping */
+#format-bar {
+  flex-wrap: wrap;
+}
+
+#toolbar-center {
+  flex-wrap: wrap;
+}
+
+/* Full-Screen Editor Mode */
+body.editor-fullscreen #preview-pane,
+body.editor-fullscreen #outline-sidebar {
+  display: none !important;
+}
+
+body.editor-fullscreen #editor-pane {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  max-width: 100% !important;
+  overflow: hidden;
+}
+
+body.editor-fullscreen .cm-editor {
+  height: 100%;
+  max-width: 100%;
+}
+
+body.editor-fullscreen .cm-editor .cm-scroller {
+  max-width: 100%;
+  margin: 0;
+}

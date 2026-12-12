@@ -416,6 +416,43 @@ async function init() {
   }
 }
 
+const fullscreenBtn = document.getElementById("btn-fullscreen-editor");
+
+function syncFullscreenUi() {
+  const active = Boolean(document.fullscreenElement);
+  document.body.classList.toggle("editor-fullscreen", active);
+  if (fullscreenBtn) {
+    fullscreenBtn.textContent = active
+      ? "Exit Full Screen (Ctrl+Shift+F)"
+      : "Full Screen (Ctrl+Shift+F)";
+  }
+  if (view) {
+    requestAnimationFrame(() => view.requestMeasure());
+  }
+}
+
+async function setEditorFullscreen(enabled) {
+  try {
+    if (enabled && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else if (!enabled && document.fullscreenElement) {
+      await document.exitFullscreen();
+    }
+  } catch (err) {
+    console.warn("[fullscreen] Failed to toggle browser fullscreen:", err);
+  } finally {
+    syncFullscreenUi();
+  }
+}
+
+document.addEventListener("fullscreenchange", syncFullscreenUi);
+
+if (fullscreenBtn) {
+  fullscreenBtn.addEventListener("click", () => {
+    setEditorFullscreen(!document.fullscreenElement);
+  });
+}
+
 saveBtn.addEventListener("click", saveDocument);
 modeBtn.addEventListener("click", () => setMode(modeIndex + 1));
 
@@ -426,6 +463,9 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
     e.preventDefault();
     setMode(modeIndex + 1);
+  } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    setEditorFullscreen(!document.fullscreenElement);
   } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
     e.preventDefault();
     insertZoteroCayw();
