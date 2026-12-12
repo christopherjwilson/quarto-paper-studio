@@ -166,13 +166,13 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
       if (req.method === "POST" && reqUrl.pathname === "/export") {
         const body = await readJsonBody(req);
         const format = body.format;
-        if (format !== "pdf" && format !== "docx") {
+        if (format !== "pdf" && format !== "typst" && format !== "docx") {
           sendJson(res, 400, { error: "Format must be 'pdf' or 'docx'" }, origin);
           return;
         }
         const { stdout, stderr } = await execFileAsync(
           "quarto",
-          ["render", qmdPath, "--to", format],
+          ["render", qmdPath, "--to", format, ...(format === "typst" && /@sec-[a-zA-Z0-9_-]+/.test(await fs.readFile(qmdPath, "utf8")) ? ["-M", "number-sections:true"] : [])],
           { cwd: projectDir }
         );
         sendJson(res, 200, { ok: true, format, output: stdout || stderr }, origin);
