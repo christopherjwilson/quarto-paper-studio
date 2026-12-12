@@ -414,3 +414,167 @@ body.mode-preview #editor-pane {
   align-items: center;
   gap: 8px;
 }
+
+/* Centered Edit Mode */
+body.mode-edit .cm-scroller {
+  justify-content: center;
+}
+
+body.mode-edit .cm-content {
+  width: 100%;
+  max-width: 760px;
+  flex-grow: 0;
+}
+
+/* Foldable YAML Metadata Bar */
+.cm-yaml-toggle-wrap {
+  margin: 0 0 12px 0;
+}
+
+.cm-yaml-toggle {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.cm-yaml-toggle:hover {
+  background: #eaeef2;
+  color: var(--text);
+}
+
+/* Dynamic Editor Appearance Overrides */
+#editor-pane,
+.cm-editor {
+  background-color: var(--editor-bg, var(--bg));
+  color: var(--editor-text, var(--text));
+}
+
+.cm-editor {
+  font-family: var(--editor-font, Georgia, "Times New Roman", serif);
+  font-size: var(--editor-size, 16px);
+  line-height: var(--editor-line-height, 1.65);
+}
+
+.cm-content,
+body.mode-edit .cm-content {
+  max-width: var(--editor-width, 760px);
+}
+
+.cm-activeLine {
+  background-color: rgba(128, 128, 128, 0.08);
+}
+
+/* Appearance Modal */
+#appearance-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+#appearance-backdrop.open {
+  display: flex;
+}
+
+#appearance-modal {
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 8px;
+  width: 440px;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+}
+
+#appearance-modal .modal-header,
+#appearance-modal .modal-footer {
+  padding: 12px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#appearance-modal .modal-footer {
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#appearance-modal button {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#appearance-modal button.primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+#appearance-form {
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+#appearance-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#appearance-form select,
+#appearance-form input[type="text"] {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.color-row {
+  display: flex;
+  gap: 16px;
+}
+
+.color-row label {
+  flex: 1;
+}
+
+.color-row input[type="color"] {
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px;
+  background: var(--bg);
+  cursor: pointer;
+}

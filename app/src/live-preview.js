@@ -2,8 +2,8 @@
 // CodeMirror 6 ViewPlugin: hides Markdown delimiters away from the active cursor
 // and highlights headings, YAML frontmatter, code chunks, citations, xrefs, and math.
 
-import { RangeSetBuilder } from "@codemirror/state";
-import { Decoration, ViewPlugin } from "@codemirror/view";
+import { RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 
 const hiddenMark = Decoration.replace({});
@@ -186,3 +186,72 @@ export const livePreviewPlugin = ViewPlugin.fromClass(
     decorations: (v) => v.decorations
   }
 );
+
+
+const toggleYamlFold = StateEffect.define();
+
+class YamlToggleWidget extends WidgetType {
+  constructor(folded) {
+    super();
+    this.folded = folded;
+  }
+  eq(other) {
+    return other.folded === this.folded;
+  }
+  toDOM(view) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-yaml-toggle-wrap";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cm-yaml-toggle";
+    btn.textContent = this.folded ? "+ YAML Metadata (click to expand)" : "- Hide YAML Metadata";
+    btn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ effects: toggleYamlFold.of(!this.folded) });
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function buildYamlFoldDeco(doc, folded) {
+  const yamlEnd = getYamlEndOffset(doc);
+  if (yamlEnd <= 0) return Decoration.none;
+  if (folded) {
+    return Decoration.set([
+      Decoration.replace({
+        widget: new YamlToggleWidget(true),
+        block: true
+      }).range(0, yamlEnd)
+    ]);
+  }
+  return Decoration.set([
+    Decoration.widget({
+      widget: new YamlToggleWidget(false),
+      block: true,
+      side: -1
+    }).range(0)
+  ]);
+}
+
+export const yamlFoldField = StateField.define({
+  create(state) {
+    return { folded: true, decos: buildYamlFoldDeco(state.doc, true) };
+  },
+  update(value, tr) {
+    let folded = value.folded;
+    let changed = tr.docChanged;
+    for (const effect of tr.effects) {
+      if (effect.is(toggleYamlFold)) {
+        folded = effect.value;
+        changed = true;
+      }
+    }
+    if (!changed) return value;
+    return { folded, decos: buildYamlFoldDeco(tr.state.doc, folded) };
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decos)
+});

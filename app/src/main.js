@@ -5,6 +5,7 @@ import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createMetadataModal } from "./metadata-modal.js";
+import { createAppearanceModal } from "./appearance-modal.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
@@ -270,6 +271,11 @@ stopBtn.addEventListener("click", async () => {
   savedContent = view ? view.state.doc.toString() : savedContent;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
   statusEl.textContent = "Server stopped";
+});
+
+const appearanceModal = createAppearanceModal();
+document.getElementById("btn-appearance").addEventListener("click", () => {
+  appearanceModal.open();
 });
 
 init();

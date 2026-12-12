@@ -167,7 +167,7 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
         const body = await readJsonBody(req);
         const format = body.format;
         if (format !== "pdf" && format !== "typst" && format !== "docx") {
-          sendJson(res, 400, { error: "Format must be 'pdf' or 'docx'" }, origin);
+          sendJson(res, 400, { error: "Format must be 'pdf', 'typst', or 'docx'" }, origin);
           return;
         }
         const { stdout, stderr } = await execFileAsync(
