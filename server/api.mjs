@@ -100,6 +100,11 @@ export function createApiServer({ qmdPath, projectDir, state, onShutdown }) {
     }
 
     try {
+      if (req.method === "GET" && reqUrl.pathname === "/__studio_render_mtime") {
+        sendJson(res, 200, { lastRenderCompleteAt: state.getLastRenderCompleteAt() }, origin);
+        return;
+      }
+
       if (req.method === "GET" && reqUrl.pathname === "/qmd") {
         const content = await fs.readFile(qmdPath, "utf8");
         sendJson(res, 200, { path: qmdPath, content }, origin);

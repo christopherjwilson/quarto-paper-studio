@@ -1,26 +1,21 @@
 // studio.mjs
-// Entry point: spawns `quarto preview` on 4202, Gateway on 4200, and Local API on 4201.
+// Entry point: spawns plain `quarto preview` on 4202, Editor App on 4200,
+// Local API on 4201, and no-store Preview Gateway on 4203.
 
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { createGatewayServer } from "./server/gateway.mjs";
+import { createAppServer, createPreviewGateway } from "./server/gateway.mjs";
 import { createApiServer } from "./server/api.mjs";
 
-const GATEWAY_PORT = 4200;
+const APP_PORT = 4200;
 const API_PORT = 4201;
 const QUARTO_PORT = 4202;
+const PREVIEW_PORT = 4203;
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
-const EXTENSION_DIR = path.join(APP_DIR, "_extensions", "paper-studio");
-const LUA_FILTER = path.join(EXTENSION_DIR, "paper-studio.lua");
-const META_FILE = path.join(APP_DIR, ".studio-filter-meta.yml");
-fs.writeFileSync(
-  META_FILE,
-  `filters:\n  - path: "${LUA_FILTER}"\n    at: pre-quarto\n`,
-  "utf8"
-);
+const WEB_APP_DIR = path.join(APP_DIR, "app");
 
 const argFile = process.argv[2];
 if (!argFile) {
@@ -31,7 +26,6 @@ if (!argFile) {
 const qmdPath = path.resolve(process.cwd(), argFile);
 const projectDir = path.dirname(qmdPath);
 
-// If the target .qmd does not exist yet, create its parent directory and initialize a starter file.
 if (!fs.existsSync(qmdPath)) {
   fs.mkdirSync(projectDir, { recursive: true });
   const title = path.basename(qmdPath, path.extname(qmdPath)).replace(/[-_]+/g, " ");
@@ -71,17 +65,7 @@ console.log(`[studio] Launching Quarto preview for ${qmdPath} on port ${QUARTO_P
 
 const quartoProc = spawn(
   "quarto",
-  [
-    "preview",
-    qmdPath,
-    "--port",
-    String(QUARTO_PORT),
-    "--host",
-    "127.0.0.1",
-    "--no-browser",
-    "--metadata-file",
-    META_FILE
-  ],
+  ["preview", qmdPath, "--port", String(QUARTO_PORT), "--host", "127.0.0.1", "--no-browser"],
   { cwd: projectDir, stdio: ["ignore", "pipe", "pipe"] }
 );
 
@@ -114,23 +98,29 @@ function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log("\n[studio] Shutting down...");
-  gatewayServer.close();
+  appServer.close();
   apiServer.close();
+  previewGateway.close();
   if (!quartoProc.killed) {
     quartoProc.kill("SIGTERM");
   }
   setTimeout(() => process.exit(0), 500);
 }
 
-const gatewayServer = createGatewayServer({ targetPort: QUARTO_PORT, extensionDir: EXTENSION_DIR, state });
+const appServer = createAppServer({ appDir: WEB_APP_DIR });
 const apiServer = createApiServer({ qmdPath, projectDir, state, onShutdown: shutdown });
+const previewGateway = createPreviewGateway({ targetPort: QUARTO_PORT, state });
 
-gatewayServer.listen(GATEWAY_PORT, "127.0.0.1", () => {
-  console.log(`[studio] Preview Gateway listening at http://127.0.0.1:${GATEWAY_PORT}`);
+appServer.listen(APP_PORT, "127.0.0.1", () => {
+  console.log(`[studio] Editor App listening at http://127.0.0.1:${APP_PORT}`);
 });
 
 apiServer.listen(API_PORT, "127.0.0.1", () => {
   console.log(`[studio] Local API listening at http://127.0.0.1:${API_PORT}`);
+});
+
+previewGateway.listen(PREVIEW_PORT, "127.0.0.1", () => {
+  console.log(`[studio] Preview Gateway listening at http://127.0.0.1:${PREVIEW_PORT}`);
 });
 
 process.on("SIGINT", shutdown);

@@ -11,11 +11,11 @@ format:
   html:
     theme: cosmo
     html-math-method: katex
-    filters:
-      - paper-studio
 ---
 
-# Introduction   Reproducible research requires integrating narrative text with computational code. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98]. Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters [@wickham2023r4ds] . Reproducible research requires integrating narrative text with computational code [@peng2011reproducible]. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98]. Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters.    Reproducible research requires integrating narrative text with computational code [@peng2011reproducible]. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98].   Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters.        NoteEditing Workflow    Inline edits are queued locally and written to disk only when you press **Save** (`Ctrl+S` / `Cmd+S`). {.studio-dirty}
+# Introduction   
+
+Reproducible research requires integrating narrative text with computational code. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98]. Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters [@wickham2023r4ds] . Reproducible research requires integrating narrative text with computational code [@peng2011reproducible]. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98]. Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters.    Reproducible research requires integrating narrative text with computational code [@peng2011reproducible]. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98].   Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters.        NoteEditing Workflow    Inline edits are queued locally and written to disk only when you press **Save** (`Ctrl+S` / `Cmd+S`). {.studio-dirty}
 
 Reproducible research requires integrating narrative text with computational code. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98]. Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters [@wickham2023r4ds] .  Reproducible research requires integrating narrative text with computational code [@peng2011reproducible]. Earlier work on literate programming established the foundation for combining documentation and executable source [@knuth1984literate, p. 98].   Modern data science workflows emphasize transparent pipelines from raw data to publication [@wickham2023r4ds]. In @sec-methods, we outline the analytical model and summarize key parameters.        NoteEditing Workflow    Inline edits are queued locally and written to disk only when you press **Save** (`Ctrl+S` / `Cmd+S`). {#sec-intro .studio-dirty}
 
@@ -45,12 +45,21 @@ Key preprocessing steps include:
 - Normalizing continuous covariates prior to estimation.
 - Logging random seeds for deterministic replication.
 
-# Discussion   “Science is a collaborative process built on verifiable artifacts rather than static summaries.”    Future extensions can export this manuscript directly to PDF or DOCX without modifying the underlying `.qmd` source. {#sec-discussion .studio-dirty}
+# Discussion   
+
+“Science is a collaborative process built on verifiable artifacts rather than static summaries.”    Future extensions can export this manuscript directly to PDF or DOCX without modifying the underlying `.qmd` source. {#sec-discussion .studio-dirty}
 
 > "Science is a collaborative process built on verifiable artifacts rather than static summaries."
+
+
+```{r}
+# Code here
+```
+
 
 Future extensions can export this manuscript directly to PDF or DOCX without modifying the underlying `.qmd` source.
 
 ```{r}
 # Code here
+plot(cars)
 ```
