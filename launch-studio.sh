@@ -42,4 +42,4 @@ if command -v xdg-open >/dev/null 2>&1; then
   nohup xdg-open "http://127.0.0.1:4200" >/dev/null 2>&1 </dev/null &
 fi
 
-echo "Running at http://127.0.0.1:4200 (Preview proxy on 4203; API on 4201)."
+echo "Running at http://127.0.0.1:4200 (API on 4201; on-demand Quarto render)."

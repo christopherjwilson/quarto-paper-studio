@@ -1,11 +1,3 @@
-
-function reloadPreviewFrame() {
-  const frame = document.querySelector("#preview-pane iframe, #preview-frame, iframe");
-  if (frame) {
-    frame.src = `http://127.0.0.1:4203/?t=${Date.now()}`;
-  }
-}
-
 // app/src/main.js
 import { EditorView } from "@codemirror/view";
 import { createQuartoEditor } from "./editor.js";
@@ -20,7 +12,7 @@ import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } 
 const API_BASE = "http://127.0.0.1:4201";
 const MODES = ["split", "edit", "preview"];
 
-let modeIndex = 0;
+let modeIndex = 1;
 let savedContent = "";
 let bibEntries = [];
 let view = null;
@@ -43,7 +35,12 @@ function setMode(idx) {
   modeIndex = idx % MODES.length;
   const mode = MODES[modeIndex];
   document.body.className = `mode-${mode}`;
-  modeBtn.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+  if (modeBtn) {
+    modeBtn.textContent = `Layout: ${mode.charAt(0).toUpperCase() + mode.slice(1)} (Ctrl+\\)`;
+  }
+  if (mode !== "edit" && typeof syncPreviewPane === "function") {
+    syncPreviewPane(false);
+  }
 }
 
 async function getRenderMtime() {
@@ -103,36 +100,35 @@ async function uploadAndInsertImage(file) {
   }
 }
 
-async function saveDocument() {
-  if (!view) return;
+async function saveDocument(opts) {
+  if (!view) return false;
+  const skipAutoRender = Boolean(opts && opts.skipAutoRender === true);
   const content = view.state.doc.toString();
   statusEl.textContent = "Saving...";
   saveBtn.disabled = true;
 
   try {
-    const beforeMtime = await getRenderMtime();
     const res = await fetch(`${API_BASE}/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content, noReload: false })
+      body: JSON.stringify({ content })
     });
     if (!res.ok) throw new Error(`Save failed (${res.status})`);
 
     savedContent = content;
-    statusEl.textContent = "Rendering...";
-
-    const deadline = Date.now() + 20000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 250));
-      if ((await getRenderMtime()) > beforeMtime) break;
-    }
-
-    previewFrame.src = `http://127.0.0.1:4203/?t=${Date.now()}`;
     refreshBibEntries();
     statusEl.textContent = "Saved";
+
+    if (!skipAutoRender && typeof isAutoRenderEnabled === "function" && isAutoRenderEnabled()) {
+      await renderDocument({ openPreviewIfHidden: false });
+    } else if (typeof fetchPreviewStatus === "function") {
+      await fetchPreviewStatus();
+    }
+    return true;
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
     saveBtn.disabled = false;
+    return false;
   }
 }
 
@@ -229,24 +225,17 @@ const welcomeTemplateSelect = document.getElementById("welcome-template-select")
 
 let hasOpenDoc = false;
 
-async function waitForPreviewReady(timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch("http://127.0.0.1:4203/", { cache: "no-store" });
-      if (res.ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  previewFrame.src = `http://127.0.0.1:4203/?t=${Date.now()}`;
-}
+let docLoadSeq = 0;
 
 async function loadDocumentIntoEditor({ path: docPath, content }) {
-  reloadPreviewFrame();
+  const seq = ++docLoadSeq;
   hasOpenDoc = true;
   savedContent = content || "";
   titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
   welcomeScreen.classList.add("hidden");
+
+  // Always open in editor-only view so editing starts immediately
+  setMode(1);
 
   if (view) {
     view.dispatch({
@@ -257,10 +246,12 @@ async function loadDocumentIntoEditor({ path: docPath, content }) {
 
   saveBtn.disabled = true;
   outline.render();
-  await refreshBibEntries();
-  statusEl.textContent = "Rendering...";
-  await waitForPreviewReady();
   statusEl.textContent = "Ready";
+
+  refreshBibEntries();
+  if (typeof preloadExistingPreviewInBackground === "function") {
+    preloadExistingPreviewInBackground(seq);
+  }
 }
 
 function confirmDiscardIfDirty() {
@@ -287,8 +278,7 @@ async function handleFileAction(endpoint, payload = {}) {
       statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
       return;
     }
-    await reloadPreviewFrame();
-      loadDocumentIntoEditor(data);
+    await loadDocumentIntoEditor(data);
   } catch (err) {
     statusEl.textContent = `File error: ${err.message}`;
     window.alert(`Could not open/create file:\n${err.message}`);
@@ -419,8 +409,7 @@ async function init() {
       titleEl.textContent = "Quarto Paper Studio";
       statusEl.textContent = "No file open";
     } else {
-      await reloadPreviewFrame();
-      loadDocumentIntoEditor(data);
+      await loadDocumentIntoEditor(data);
     }
   } catch (err) {
     statusEl.textContent = `Load error: ${err.message}`;
@@ -720,3 +709,261 @@ document.addEventListener("click", (e) => {
     refreshGitHistoryModal();
   }
 }, true);
+
+
+// On-Demand Static Preview & Auto-Render on Save Controller
+const AUTO_RENDER_KEY = "qps.autoRenderOnSave";
+let autoRenderOnSave = localStorage.getItem(AUTO_RENDER_KEY) === "true";
+let loadedPreviewUrl = null;
+let previewState = {
+  hasDoc: false,
+  htmlExists: false,
+  previewUrl: null,
+  isOutdated: false,
+  isRendering: false,
+  lastError: null
+};
+
+const renderBtn = document.getElementById("btn-render");
+const autoRenderBtn = document.getElementById("btn-auto-render");
+const previewBadge = document.getElementById("preview-badge");
+const previewBanner = document.getElementById("preview-banner");
+const previewBannerText = document.getElementById("preview-banner-text");
+const bannerRenderBtn = document.getElementById("btn-banner-render");
+const previewEmpty = document.getElementById("preview-empty");
+const previewEmptyMsg = document.getElementById("preview-empty-msg");
+const previewErrorLog = document.getElementById("preview-error-log");
+const emptyRenderBtn = document.getElementById("btn-empty-render");
+
+function isAutoRenderEnabled() {
+  return autoRenderOnSave;
+}
+
+function syncAutoRenderMenuLabel() {
+  if (autoRenderBtn) {
+    autoRenderBtn.textContent = `Auto-Render on Save: ${autoRenderOnSave ? "On" : "Off"}`;
+  }
+}
+
+function isEditorDirty() {
+  return Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+}
+
+function updatePreviewIndicators() {
+  if (renderBtn) {
+    renderBtn.disabled = !hasOpenDoc || previewState.isRendering;
+    renderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
+  }
+  if (bannerRenderBtn) bannerRenderBtn.disabled = previewState.isRendering;
+  if (emptyRenderBtn) emptyRenderBtn.disabled = previewState.isRendering;
+
+  if (!hasOpenDoc) {
+    previewBadge?.classList.add("hidden");
+    previewBanner?.classList.add("hidden");
+    previewEmpty?.classList.add("hidden");
+    return;
+  }
+
+  const dirty = isEditorDirty();
+  const outdated = dirty || previewState.isOutdated;
+
+  if (previewBadge) {
+    previewBadge.className = "preview-badge";
+    if (previewState.isRendering) {
+      previewBadge.textContent = "Rendering...";
+      previewBadge.classList.add("is-rendering");
+    } else if (previewState.lastError) {
+      previewBadge.textContent = "Render failed";
+      previewBadge.classList.add("is-error");
+    } else if (!previewState.htmlExists) {
+      previewBadge.textContent = "No preview";
+    } else if (outdated) {
+      previewBadge.textContent = "Outdated";
+      previewBadge.classList.add("is-outdated");
+    } else {
+      previewBadge.textContent = "Up to date";
+      previewBadge.classList.add("is-current");
+    }
+  }
+
+  if (previewState.htmlExists) {
+    previewEmpty?.classList.add("hidden");
+    previewFrame?.classList.remove("hidden");
+    if (previewBanner && previewBannerText) {
+      previewBanner.classList.remove("is-error");
+      if (previewState.lastError) {
+        previewBanner.classList.remove("hidden");
+        previewBanner.classList.add("is-error");
+        previewBannerText.textContent = `Last render failed: ${previewState.lastError.split("\n")[0]}`;
+      } else if (outdated) {
+        previewBanner.classList.remove("hidden");
+        previewBannerText.textContent = dirty
+          ? "Preview is outdated (unsaved edits in editor)."
+          : "Preview is older than the saved .qmd file.";
+      } else {
+        previewBanner.classList.add("hidden");
+      }
+    }
+  } else {
+    previewBanner?.classList.add("hidden");
+    previewFrame?.classList.add("hidden");
+    previewEmpty?.classList.remove("hidden");
+    if (previewEmptyMsg) {
+      previewEmptyMsg.textContent = previewState.lastError
+        ? "Quarto failed to render the HTML preview."
+        : "No HTML preview generated yet for this document.";
+    }
+    if (previewErrorLog) {
+      if (previewState.lastError) {
+        previewErrorLog.textContent = previewState.lastError;
+        previewErrorLog.classList.remove("hidden");
+      } else {
+        previewErrorLog.textContent = "";
+        previewErrorLog.classList.add("hidden");
+      }
+    }
+  }
+}
+
+function loadPreviewIframe(url, preserveScroll = false) {
+  if (!previewFrame || !url) return;
+  let prevScrollY = 0;
+  if (preserveScroll) {
+    try {
+      prevScrollY = previewFrame.contentWindow ? previewFrame.contentWindow.scrollY : 0;
+    } catch {}
+  }
+
+  previewFrame.onload = () => {
+    if (preserveScroll && prevScrollY > 0) {
+      try {
+        previewFrame.contentWindow?.scrollTo(0, prevScrollY);
+      } catch {}
+    }
+  };
+
+  previewFrame.src = `${url}?t=${Date.now()}`;
+  loadedPreviewUrl = url;
+}
+
+async function fetchPreviewStatus() {
+  try {
+    const res = await fetch(`${API_BASE}/preview/status`, { cache: "no-store" });
+    if (!res.ok) return previewState;
+    const data = await res.json();
+    previewState = {
+      ...previewState,
+      hasDoc: Boolean(data.hasDoc),
+      htmlExists: Boolean(data.htmlExists),
+      previewUrl: data.previewUrl || null,
+      isOutdated: Boolean(data.isOutdated),
+      isRendering: Boolean(data.isRendering),
+      lastError: data.lastError || null
+    };
+    updatePreviewIndicators();
+  } catch {}
+  return previewState;
+}
+
+async function preloadExistingPreviewInBackground(seq) {
+  loadedPreviewUrl = null;
+  previewState.lastError = null;
+  if (previewFrame) previewFrame.src = "about:blank";
+
+  const st = await fetchPreviewStatus();
+  if (seq !== docLoadSeq) return;
+
+  if (st.htmlExists && st.previewUrl) {
+    loadPreviewIframe(st.previewUrl, false);
+  }
+}
+
+async function syncPreviewPane(forceReload = false) {
+  if (!hasOpenDoc) return;
+  const st = await fetchPreviewStatus();
+  if (st.htmlExists && st.previewUrl) {
+    if (forceReload || loadedPreviewUrl !== st.previewUrl || previewFrame.getAttribute("src") === "about:blank") {
+      loadPreviewIframe(st.previewUrl, forceReload);
+    }
+  } else if (previewFrame) {
+    previewFrame.src = "about:blank";
+    loadedPreviewUrl = null;
+  }
+}
+
+async function renderDocument({ openPreviewIfHidden = false } = {}) {
+  if (!hasOpenDoc || previewState.isRendering) return;
+
+  if (isEditorDirty()) {
+    const saved = await saveDocument({ skipAutoRender: true });
+    if (!saved) return;
+  }
+
+  previewState.isRendering = true;
+  previewState.lastError = null;
+  statusEl.textContent = "Rendering...";
+  updatePreviewIndicators();
+
+  try {
+    const res = await fetch(`${API_BASE}/render`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `Render failed (${res.status})`);
+    }
+
+    previewState = {
+      ...previewState,
+      hasDoc: true,
+      htmlExists: Boolean(data.htmlExists),
+      previewUrl: data.previewUrl || null,
+      isOutdated: false,
+      isRendering: false,
+      lastError: null
+    };
+    statusEl.textContent = "Rendered";
+    updatePreviewIndicators();
+
+    if (openPreviewIfHidden && MODES[modeIndex] === "edit") {
+      setMode(0);
+    }
+    if (previewState.htmlExists && previewState.previewUrl) {
+      loadPreviewIframe(previewState.previewUrl, true);
+    }
+  } catch (err) {
+    previewState.isRendering = false;
+    previewState.lastError = err.message;
+    statusEl.textContent = "Render failed";
+    updatePreviewIndicators();
+  }
+}
+
+if (renderBtn) {
+  renderBtn.addEventListener("click", () => renderDocument({ openPreviewIfHidden: true }));
+}
+if (bannerRenderBtn) {
+  bannerRenderBtn.addEventListener("click", () => renderDocument({ openPreviewIfHidden: false }));
+}
+if (emptyRenderBtn) {
+  emptyRenderBtn.addEventListener("click", () => renderDocument({ openPreviewIfHidden: false }));
+}
+if (autoRenderBtn) {
+  syncAutoRenderMenuLabel();
+  autoRenderBtn.addEventListener("click", () => {
+    autoRenderOnSave = !autoRenderOnSave;
+    localStorage.setItem(AUTO_RENDER_KEY, String(autoRenderOnSave));
+    syncAutoRenderMenuLabel();
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    renderDocument({ openPreviewIfHidden: true });
+  }
+});
+
+// Keep Outdated badge synced as soon as Save button enables/disables on edits
+if (saveBtn) {
+  const dirtyObserver = new MutationObserver(() => updatePreviewIndicators());
+  dirtyObserver.observe(saveBtn, { attributes: true, attributeFilter: ["disabled"] });
+}

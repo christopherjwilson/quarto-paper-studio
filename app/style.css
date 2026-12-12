@@ -1202,3 +1202,133 @@ body.editor-fullscreen .cm-editor .cm-scroller {
 #git-history-modal.git-popover.hidden {
   display: none !important;
 }
+
+/* On-Demand Preview Pane & Status Indicators */
+body:not(.mode-edit) #preview-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+#preview-pane #preview-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: none;
+}
+
+#preview-pane #preview-frame.hidden {
+  display: none;
+}
+
+.preview-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--muted, #57606a);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.preview-badge.hidden {
+  display: none;
+}
+
+.preview-badge.is-outdated {
+  color: #9a6700;
+  background: #fff8c5;
+  border-color: #d4a72c;
+}
+
+.preview-badge.is-rendering {
+  color: #0969da;
+  background: #ddf4ff;
+  border-color: #54aeff;
+}
+
+.preview-badge.is-error {
+  color: #cf222e;
+  background: #ffebe9;
+  border-color: #ff8182;
+}
+
+.preview-badge.is-current {
+  color: #1a7f37;
+  background: #dafbe1;
+  border-color: #4ac26b;
+}
+
+#btn-render {
+  margin-right: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#btn-render:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  background: #fff8c5;
+  color: #5c4100;
+  border-bottom: 1px solid #d4a72c;
+  flex-shrink: 0;
+}
+
+.preview-banner.is-error {
+  background: #ffebe9;
+  color: #82071e;
+  border-bottom-color: #ff8182;
+}
+
+.preview-banner.hidden {
+  display: none;
+}
+
+.preview-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted, #57606a);
+}
+
+.preview-empty.hidden {
+  display: none;
+}
+
+.preview-error-log {
+  max-width: 92%;
+  max-height: 220px;
+  overflow: auto;
+  text-align: left;
+  font-size: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #ffebe9;
+  color: #82071e;
+  border: 1px solid #ff8182;
+  white-space: pre-wrap;
+}
+
+.preview-error-log.hidden {
+  display: none;
+}

@@ -122,6 +122,54 @@ function formatTimestampedMessage(rawMessage) {
   return `[${stamp}] ${clean}`;
 }
 
+
+const execFileRenderAsync = promisify(execFile);
+let renderInFlight = false;
+let lastRenderError = null;
+
+async function getPreviewStatusInfo(qmdPath, projectDir) {
+  if (!qmdPath || !projectDir) {
+    return {
+      hasDoc: false,
+      htmlExists: false,
+      previewUrl: null,
+      qmdMtimeMs: 0,
+      htmlMtimeMs: 0,
+      isOutdated: false,
+      isRendering: renderInFlight,
+      lastError: lastRenderError
+    };
+  }
+
+  const htmlName = `${path.basename(qmdPath, path.extname(qmdPath))}.html`;
+  const htmlPath = path.join(projectDir, htmlName);
+
+  let qmdMtimeMs = 0;
+  try {
+    const qStat = await fs.stat(qmdPath);
+    qmdMtimeMs = qStat.mtimeMs;
+  } catch {}
+
+  let htmlExists = false;
+  let htmlMtimeMs = 0;
+  try {
+    const hStat = await fs.stat(htmlPath);
+    htmlExists = true;
+    htmlMtimeMs = hStat.mtimeMs;
+  } catch {}
+
+  return {
+    hasDoc: true,
+    htmlExists,
+    previewUrl: htmlExists ? `/preview/${encodeURIComponent(htmlName)}` : null,
+    qmdMtimeMs,
+    htmlMtimeMs,
+    isOutdated: !htmlExists || qmdMtimeMs > htmlMtimeMs,
+    isRendering: renderInFlight,
+    lastError: lastRenderError
+  };
+}
+
 export function createApiServer({ getActiveDoc, switchDocument, templatesDir, state, onShutdown }) {
   async function runZenity(args) {
     try {
@@ -446,6 +494,46 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
     sendJson(res, 200, { ok: true, hash, content }, origin);
     return;
   }
+
+      if (req.method === "GET" && reqUrl.pathname === "/preview/status") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        const info = await getPreviewStatusInfo(qmdPath, projectDir);
+        sendJson(res, 200, info, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/render") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath || !projectDir) {
+          sendJson(res, 400, { ok: false, error: "No active document open" }, origin);
+          return;
+        }
+        if (renderInFlight) {
+          sendJson(res, 409, { ok: false, error: "A render is already in progress" }, origin);
+          return;
+        }
+
+        renderInFlight = true;
+        lastRenderError = null;
+        try {
+          await execFileRenderAsync(
+            "quarto",
+            ["render", path.basename(qmdPath), "--to", "html"],
+            { cwd: projectDir, maxBuffer: 20 * 1024 * 1024 }
+          );
+          if (typeof state?.setLastRenderCompleteAt === "function") {
+            state.setLastRenderCompleteAt(Date.now());
+          }
+          const info = await getPreviewStatusInfo(qmdPath, projectDir);
+          sendJson(res, 200, { ok: true, ...info }, origin);
+        } catch (err) {
+          lastRenderError = String(err.stderr || err.stdout || err.message || "Quarto render failed").trim();
+          sendJson(res, 500, { ok: false, error: lastRenderError }, origin);
+        } finally {
+          renderInFlight = false;
+        }
+        return;
+      }
 
       if (req.method === "POST" && reqUrl.pathname === "/export") {
         const { qmdPath, projectDir } = getActiveDoc();
