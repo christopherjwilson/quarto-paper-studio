@@ -2,6 +2,7 @@
 import { EditorView } from "@codemirror/view";
 import { createQuartoEditor, editableCompartment } from "./editor.js";
 import { createSlideEditorController, isRevealJsDocument } from "./slide-editor.js";
+import { openMermaidDesignerModal, findMermaidBlockAtPos } from "./mermaid-designer.js";
 import { setBibEntriesEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
@@ -246,11 +247,60 @@ async function insertZoteroCayw() {
   }
 }
 
+async function openDiagramDesignerForEditor(targetPos = null) {
+  if (!view) return;
+  const docText = view.state.doc.toString();
+  const lookupPos = typeof targetPos === "number" ? targetPos : view.state.selection.main.head;
+  const existing = findMermaidBlockAtPos(docText, lookupPos);
+
+  await openMermaidDesignerModal({
+    initialBlock: existing ? existing.blockText : "",
+    saveLabel: existing ? "Update Diagram" : "Insert Diagram",
+    async onSave(fencedBlock) {
+      if (existing) {
+        view.dispatch({
+          changes: { from: existing.from, to: existing.to, insert: fencedBlock },
+          selection: { anchor: existing.from + fencedBlock.length },
+          scrollIntoView: true
+        });
+      } else {
+        const { from, to } = view.state.selection.main;
+        const prefix = from > 0 && view.state.sliceDoc(from - 1, from) !== "\n" ? "\n\n" : "\n";
+        const text = `${prefix}${fencedBlock}\n`;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          scrollIntoView: true
+        });
+      }
+      view.focus();
+    }
+  });
+}
+
+window.addEventListener("qps:edit-mermaid", (e) => {
+  openDiagramDesignerForEditor(e.detail?.pos);
+});
+
+const formatBarRight = document.getElementById("format-bar-right");
+if (formatBarRight && !document.getElementById("btn-present-slides")) {
+  const presentBtn = document.createElement("button");
+  presentBtn.type = "button";
+  presentBtn.id = "btn-present-slides";
+  presentBtn.className = "slide-only-tool";
+  presentBtn.textContent = "Present Full Screen";
+  presentBtn.title = "Open Reveal.js deck in full-screen presentation tab";
+  presentBtn.addEventListener("click", () => slideEditor?.presentFullScreen());
+  formatBarRight.appendChild(presentBtn);
+}
+
 mountFormattingToolbar({
   container: document.getElementById("toolbar-center"),
   getView: () => view,
   onUploadImage: uploadAndInsertImage,
-  onZoteroCite: insertZoteroCayw
+  onZoteroCite: insertZoteroCayw,
+  onOpenDiagram: () => openDiagramDesignerForEditor(),
+  onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd)
 });
 
 const welcomeScreen = document.getElementById("welcome-screen");
@@ -970,6 +1020,7 @@ function isEditorDirty() {
 }
 
 function updatePreviewIndicators() {
+  renderBtn?.addEventListener("mousedown", () => slideEditor?.captureSlideRestore());
   if (renderBtn) {
     renderBtn.disabled = !hasOpenDoc || previewState.isRendering;
     renderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
@@ -993,15 +1044,6 @@ function updatePreviewIndicators() {
     renderBtn.title = needsRender
       ? "Unrendered changes — click to Render HTML Preview (Ctrl+Shift+K)"
       : "Render HTML Preview (Ctrl+Shift+K)";
-  }
-  const slideRenderBtn = document.getElementById("qps-slide-render-btn");
-  if (slideRenderBtn) {
-    slideRenderBtn.disabled = previewState.isRendering;
-    slideRenderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
-    slideRenderBtn.classList.toggle("is-outdated", needsRender);
-    slideRenderBtn.title = needsRender
-      ? "Unrendered slide changes — click to Render (Ctrl+Shift+K)"
-      : "Render slides with Quarto (Ctrl+Shift+K)";
   }
 
   if (previewBadge) {

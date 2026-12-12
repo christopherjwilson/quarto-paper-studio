@@ -2302,9 +2302,28 @@ dialog.qps-dialog::backdrop {
 }
 
 
-/* Exclusive Visual Slide Editor Mode (locks raw text editor & hides paper format bar) */
+/* Unified Formatting Bar Mode Toggles (Paper vs Slide Editor) */
+.slide-only-tool {
+  display: none !important;
+}
+body.mode-slides .slide-only-tool {
+  display: inline-flex !important;
+}
+body.mode-slides .paper-only-tool,
+body.mode-slides #btn-meta {
+  display: none !important;
+}
+
+/* Strictly hide Slide Editor chrome unless body.mode-slides is active */
+body:not(.mode-slides) #qps-slide-sidebar,
+body:not(.mode-slides) #qps-slide-dock,
+body:not(.mode-slides) #qps-mermaid-overlay-bar {
+  display: none !important;
+}
+
+/* Exclusive Visual Slide Editor Mode (locks raw text editor & uses unified top format bar) */
 body.mode-slides #editor-pane,
-body.mode-slides #format-bar {
+body.mode-slides #preview-banner {
   display: none !important;
 }
 
@@ -2436,16 +2455,14 @@ body.mode-slides #preview-pane {
 
 
 /* Unrendered Changes Indicator on Render Buttons */
-#btn-render.is-outdated,
-#qps-slide-render-btn.is-outdated {
+#btn-render.is-outdated {
   background: #dc2626 !important;
   border-color: #b91c1c !important;
   color: #ffffff !important;
   font-weight: 600;
 }
 
-#btn-render.is-outdated::after,
-#qps-slide-render-btn.is-outdated::after {
+#btn-render.is-outdated::after {
   content: "";
   display: inline-block;
   width: 6px;
@@ -2456,7 +2473,6 @@ body.mode-slides #preview-pane {
   vertical-align: middle;
 }
 
-#btn-render.is-outdated:hover,
-#qps-slide-render-btn.is-outdated:hover {
+#btn-render.is-outdated:hover {
   background: #b91c1c !important;
 }
