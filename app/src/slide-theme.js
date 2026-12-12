@@ -1,0 +1,714 @@
+// app/src/slide-theme.js
+// Reveal.js Theme, Layout, Chrome & CSS Designer for Quarto Paper Studio.
+
+export function createSlideTheme(ctx) {
+  const VALID_QUARTO_THEMES = [
+    "default", "simple", "sky", "beige", "serif",
+    "solarized", "moon", "night", "dracula", "black", "league", "blood"
+  ];
+
+  const BUILTIN_PRESETS = {
+    "Clean Minimal (Hyperlegible)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#ffffff",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      mainFontSize: "30",
+      mainColor: "#1f2937",
+      linkColor: "#2563eb",
+      headingFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#111827",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#111827",
+      sectionBgColor: "#f8fafc",
+      titleSlideTitleColor: "#111827",
+      titleSlideSubColor: "#4b5563",
+      footerSize: "15",
+      footerColor: "#6b7280",
+      pageNumSize: "15",
+      pageNumColor: "#6b7280",
+      customCss: ""
+    },
+    "Teaching (Hyperlegible Academic)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#ffffff",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      mainFontSize: "30",
+      mainColor: "#1e293b",
+      linkColor: "#0369a1",
+      headingFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#0f172a",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#0f172a",
+      titleSlideTitleColor: "#0f172a",
+      titleSlideSubColor: "#334155",
+      footerSize: "15",
+      footerColor: "#475569",
+      pageNumSize: "15",
+      pageNumColor: "#475569",
+      customCss: ".reveal .slides section h2 { border-bottom: 3px solid #0284c7; padding-bottom: 8px; }"
+    },
+    "Prismark Noir (Dark + Electric Blue)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#121215",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      mainFontSize: "28",
+      mainColor: "#e4e4e7",
+      linkColor: "#3b82f6",
+      headingFont: "'Oswald', 'Impact', 'Atkinson Hyperlegible', sans-serif",
+      slideTitleSize: "54",
+      slideTitleColor: "#ffffff",
+      sectionTitleSize: "74",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#1d4ed8",
+      titleSlideTitleColor: "#ffffff",
+      titleSlideSubColor: "#93c5fd",
+      footerSize: "14",
+      footerColor: "#a1a1aa",
+      pageNumSize: "14",
+      pageNumColor: "#60a5fa",
+      customCss: ".reveal .slides section h1, .reveal .slides section h2 { text-transform: uppercase; letter-spacing: 0.02em; }\n.reveal .slides section strong { color: #facc15; }"
+    },
+    "Editorial Warm Serif": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#faf7f2",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      mainFontSize: "30",
+      mainColor: "#292524",
+      linkColor: "#b45309",
+      headingFont: "Georgia, 'Times New Roman', serif",
+      slideTitleSize: "48",
+      slideTitleColor: "#1c1917",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#faf7f2",
+      sectionBgColor: "#78350f",
+      titleSlideTitleColor: "#1c1917",
+      titleSlideSubColor: "#57534e",
+      footerSize: "15",
+      footerColor: "#78716c",
+      pageNumSize: "15",
+      pageNumColor: "#78716c",
+      customCss: ""
+    }
+  };
+
+  const DEFAULTS = {
+    footer: "",
+    slideNumber: "c/t",
+    logo: "",
+    transition: "none",
+    width: "1050",
+    height: "700",
+    controls: true,
+    progress: true,
+    center: false,
+    scrollable: false,
+    chalkboard: false,
+    ...BUILTIN_PRESETS["Clean Minimal (Hyperlegible)"],
+    customColors: false
+  };
+
+  const parseYamlState = (qmdText) => {
+    const state = { ...DEFAULTS };
+    const fmMatch = qmdText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fmMatch) return state;
+
+    const fm = fmMatch[1];
+    const revBlockMatch = fm.match(/^\s*revealjs:\s*\r?\n((?:[ \t]+.+\r?\n?)*)/m);
+    const revBlock = revBlockMatch ? revBlockMatch[1] : fm;
+
+    const readRev = (k, fb = "") => {
+      const m = revBlock.match(new RegExp(`^[ \\t]+${k}:\\s*(.+)$`, "m"));
+      return m ? m[1].trim().replace(/^["']|["']$/g, "") : fb;
+    };
+
+    const rawTheme = readRev("theme", "default").replace(/^\[|\]$/g, "").split(",")[0].trim();
+    state.theme = VALID_QUARTO_THEMES.includes(rawTheme) ? rawTheme : "default";
+    state.footer = readRev("footer", "");
+    const rawSn = readRev("slide-number", "false");
+    state.slideNumber = rawSn === "true" ? "c/t" : rawSn;
+    state.logo = readRev("logo", "");
+    state.transition = readRev("transition", "none");
+    state.width = readRev("width", "1050");
+    state.height = readRev("height", "700");
+    state.controls = readRev("controls", "true") !== "false";
+    state.progress = readRev("progress", "true") !== "false";
+    state.center = readRev("center", "false") === "true";
+    state.scrollable = readRev("scrollable", "false") === "true";
+    state.chalkboard = readRev("chalkboard", "false") === "true";
+    return state;
+  };
+
+  const parseCssState = (cssText, state) => {
+    if (!cssText) return state;
+    const metaMatch = cssText.match(/\/\*\s*STUDIO_THEME_JSON:\s*(\{[\s\S]*?\})\s*\*\//);
+    if (metaMatch) {
+      try {
+        const parsed = JSON.parse(metaMatch[1]);
+        const yamlTheme = state.theme;
+        Object.assign(state, parsed);
+        if (yamlTheme) state.theme = yamlTheme;
+      } catch {}
+    }
+    const customMatch = cssText.match(/\/\*\s*STUDIO_CUSTOM_CSS_START\s*\*\/\r?\n?([\s\S]*?)\r?\n?\/\*\s*STUDIO_CUSTOM_CSS_END\s*\*\//);
+    if (customMatch) state.customCss = customMatch[1].trim();
+    return state;
+  };
+
+  const serializeCss = (s) => {
+    const jsonMeta = JSON.stringify({
+      customColors: Boolean(s.customColors),
+      bgColor: s.bgColor,
+      bgBlur: s.bgBlur,
+      bgBrightness: s.bgBrightness,
+      mainFont: s.mainFont,
+      mainFontSize: s.mainFontSize,
+      mainColor: s.mainColor,
+      linkColor: s.linkColor,
+      headingFont: s.headingFont,
+      slideTitleSize: s.slideTitleSize,
+      slideTitleColor: s.slideTitleColor,
+      sectionTitleSize: s.sectionTitleSize,
+      sectionTitleColor: s.sectionTitleColor,
+      sectionBgColor: s.sectionBgColor,
+      titleSlideTitleColor: s.titleSlideTitleColor,
+      titleSlideSubColor: s.titleSlideSubColor,
+      footerSize: s.footerSize,
+      footerColor: s.footerColor,
+      pageNumSize: s.pageNumSize,
+      pageNumColor: s.pageNumColor
+    });
+
+    const colorRules = s.customColors ? [
+      `:root { --r-background-color: ${s.bgColor}; --r-main-font: ${s.mainFont}; --r-main-font-size: ${s.mainFontSize}px; --r-main-color: ${s.mainColor}; --r-link-color: ${s.linkColor}; --r-heading-font: ${s.headingFont}; --r-heading-color: ${s.slideTitleColor}; }`,
+      `.reveal, .reveal-viewport { background-color: ${s.bgColor} !important; font-family: ${s.mainFont} !important; font-size: ${s.mainFontSize}px !important; color: ${s.mainColor} !important; }`,
+      `.reveal .slides section { color: ${s.mainColor}; font-size: ${s.mainFontSize}px; }`,
+      `.reveal .slides section h2 { font-family: ${s.headingFont} !important; font-size: ${s.slideTitleSize}px !important; color: ${s.slideTitleColor} !important; }`,
+      `.reveal .slides section.title-slide h1, .reveal .slides section:not(#title-slide):has(> h1:only-child) h1 { font-family: ${s.headingFont} !important; font-size: ${s.sectionTitleSize}px !important; color: ${s.sectionTitleColor} !important; }`,
+      s.sectionBgColor ? `.reveal .slides section.title-slide, .reveal .slides section:not(#title-slide):has(> h1:only-child) { background-color: ${s.sectionBgColor} !important; }` : "",
+      `#title-slide .title { color: ${s.titleSlideTitleColor} !important; font-family: ${s.headingFont} !important; }`,
+      `#title-slide .subtitle, #title-slide .author, #title-slide .institute, #title-slide .date { color: ${s.titleSlideSubColor} !important; }`,
+      `.reveal a { color: ${s.linkColor} !important; }`,
+      `.reveal .footer, .reveal .footer p { font-size: ${s.footerSize}px !important; color: ${s.footerColor} !important; }`,
+      `.reveal .slide-number, .reveal .slide-number a { font-size: ${s.pageNumSize}px !important; color: ${s.pageNumColor} !important; }`
+    ] : [
+      s.mainFont ? `.reveal, .reveal-viewport { font-family: ${s.mainFont}; }` : "",
+      s.headingFont ? `.reveal h1, .reveal h2, .reveal h3 { font-family: ${s.headingFont}; }` : ""
+    ];
+
+    return [
+      `/* STUDIO_THEME_JSON: ${jsonMeta} */`,
+      `@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@600;700&display=swap');`,
+      ...colorRules,
+      `.reveal .backgrounds .slide-background-content { filter: blur(${s.bgBlur || 0}px) brightness(${s.bgBrightness || 100}%) !important; ${Number(s.bgBlur) > 0 ? "transform: scale(1.04);" : ""} }`,
+      `/* STUDIO_CUSTOM_CSS_START */`,
+      s.customCss || "",
+      `/* STUDIO_CUSTOM_CSS_END */`
+    ].filter(Boolean).join("\n") + "\n";
+  };
+
+  const escapeYamlStr = (v) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+  const updateFrontmatter = (qmdText, state) => {
+    const fmMatch = qmdText.match(/^---\r?\n([\s\S]*?)\r?\n---([\s\S]*)$/);
+    let fm = fmMatch ? fmMatch[1] : "format:\n  revealjs:\n    theme: default";
+    const body = fmMatch ? fmMatch[2] : `\n\n${qmdText}`;
+
+    const revKeys = ["theme", "css", "footer", "slide-number", "logo", "transition", "width", "height", "controls", "progress", "center", "scrollable", "chalkboard"];
+    for (const rk of revKeys) fm = fm.replace(new RegExp(`^  ${rk}:.*\\r?\\n?`, "gm"), "");
+
+    if (/^format:\s*revealjs\s*$/m.test(fm)) {
+      fm = fm.replace(/^format:\s*revealjs\s*$/m, "format:\n  revealjs:\n    theme: default");
+    } else if (!/^  revealjs:/m.test(fm)) {
+      if (/^format:\s*$/m.test(fm)) {
+        fm = fm.replace(/^format:\s*$/m, "format:\n  revealjs:\n    theme: default");
+      } else {
+        fm = `${fm.trimEnd()}\nformat:\n  revealjs:\n    theme: default`;
+      }
+    }
+
+    const revRegex = /(^  revealjs:\s*\r?\n)((?:    .+\r?\n?)*)/m;
+    const revMatch = fm.match(revRegex);
+    const revHeader = revMatch ? revMatch[1] : "  revealjs:\n";
+    let revBody = revMatch ? revMatch[2] : "";
+
+    const setRev = (key, rawVal, removeIfEmpty = true) => {
+      const optRegex = new RegExp(`^    ${key}:.*(?:\\r?\\n      .*)*\\r?\\n?`, "m");
+      if (removeIfEmpty && (rawVal === "" || rawVal === null || rawVal === undefined)) {
+        revBody = revBody.replace(optRegex, "");
+        return;
+      }
+      const line = `    ${key}: ${rawVal}\n`;
+      revBody = optRegex.test(revBody) ? revBody.replace(optRegex, line) : `${revBody.trimEnd()}\n${line}`;
+    };
+
+    setRev("theme", VALID_QUARTO_THEMES.includes(state.theme) ? state.theme : "default", false);
+    setRev("css", "studio-theme.css", false);
+    setRev("logo", state.logo.trim() ? escapeYamlStr(state.logo.trim()) : "", true);
+    setRev("footer", state.footer.trim() ? escapeYamlStr(state.footer.trim()) : "", true);
+    setRev("slide-number", state.slideNumber && state.slideNumber !== "false" ? escapeYamlStr(state.slideNumber) : "false", false);
+    setRev("slide-level", 2, false);
+    setRev("transition", state.transition || "none", false);
+    setRev("width", Number(state.width) || 1050, false);
+    setRev("height", Number(state.height) || 700, false);
+    setRev("controls", state.controls ? "true" : "false", false);
+    setRev("progress", state.progress ? "true" : "false", false);
+    setRev("center", state.center ? "true" : "false", false);
+    setRev("scrollable", state.scrollable ? "true" : "false", false);
+    setRev("chalkboard", state.chalkboard ? "true" : "", true);
+
+    fm = fm.replace(revRegex, `${revHeader}${revBody.replace(/^\r?\n/, "")}`);
+    return `---\n${fm.trim()}\n---${body}`;
+  };
+
+  const openEditor = async () => {
+    const qmd = ctx.getQmd();
+    let existingCss = "";
+    let userPresets = {};
+    try {
+      const [cssRes, preRes] = await Promise.all([
+        fetch(`${ctx.API}/theme-css`, { cache: "no-store" }),
+        fetch(`${ctx.API}/theme-presets`, { cache: "no-store" })
+      ]);
+      if (cssRes.ok) existingCss = (await cssRes.json()).content || "";
+      if (preRes.ok) userPresets = (await preRes.json()).presets || {};
+    } catch {}
+
+    const state = parseCssState(existingCss, parseYamlState(qmd));
+    document.getElementById("qps-theme-modal")?.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "qps-theme-modal";
+    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:20060;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:#f4f4f5;";
+
+    const dialog = document.createElement("div");
+    dialog.style.cssText = "background:#18181f;border:1px solid #3f3f46;border-radius:12px;width:min(1040px,95vw);height:min(720px,92vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:12px;";
+
+    const topBar = document.createElement("div");
+    topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#1e1e26;border-bottom:1px solid #3f3f46;";
+    topBar.innerHTML = '<strong style="font-size:14px;">Slide Theme, Layout &amp; Chrome Designer</strong>';
+
+    const topBtns = document.createElement("div");
+    topBtns.style.cssText = "display:flex;gap:8px;";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.style.cssText = "background:#2e2e38;color:#e4e4e7;border:1px solid #444;border-radius:6px;padding:6px 12px;cursor:pointer;";
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.textContent = "Apply & Save Theme";
+    saveBtn.style.cssText = "background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;font-weight:600;";
+    topBtns.append(cancelBtn, saveBtn);
+    topBar.appendChild(topBtns);
+
+    const presetBar = document.createElement("div");
+    presetBar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;background:#14141a;border-bottom:1px solid #2e2e3a;";
+    const presetSel = document.createElement("select");
+    presetSel.style.cssText = "background:#22222b;color:#fff;border:1px solid #444;border-radius:5px;padding:4px 8px;min-width:230px;";
+    const refreshPresets = (selected = "") => {
+      presetSel.innerHTML = '<option value="">-- Select Built-in or Saved Preset --</option>';
+      Object.keys(BUILTIN_PRESETS).forEach((name) => {
+        const o = document.createElement("option");
+        o.value = `builtin:${name}`;
+        o.textContent = name;
+        if (selected === o.value) o.selected = true;
+        presetSel.appendChild(o);
+      });
+      Object.keys(userPresets).forEach((name) => {
+        const o = document.createElement("option");
+        o.value = `user:${name}`;
+        o.textContent = `${name} (Saved)`;
+        if (selected === o.value) o.selected = true;
+        presetSel.appendChild(o);
+      });
+    };
+    refreshPresets();
+
+    const savePresetBtn = document.createElement("button");
+    savePresetBtn.type = "button";
+    savePresetBtn.textContent = "+ Save as Preset";
+    savePresetBtn.style.cssText = "background:#15803d;color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11px;font-weight:600;";
+
+    const delPresetBtn = document.createElement("button");
+    delPresetBtn.type = "button";
+    delPresetBtn.textContent = "Delete Preset";
+    delPresetBtn.style.cssText = "background:#5c2328;color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11px;display:none;";
+
+    presetBar.append("Preset:", presetSel, savePresetBtn, delPresetBtn);
+
+    const tabBar = document.createElement("div");
+    tabBar.style.cssText = "display:flex;gap:4px;padding:8px 16px 0;background:#18181f;border-bottom:1px solid #3f3f46;";
+    let activeTab = "chrome";
+    const tabButtons = {};
+    [
+      ["chrome", "1. Base Theme, Logo & Layout (YAML)"],
+      ["typography", "2. Custom Colors & Typography (CSS)"],
+      ["custom", "3. Raw Custom CSS"]
+    ].forEach(([id, label]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = label;
+      btn.style.cssText = "padding:8px 12px;border:1px solid #3f3f46;border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-size:12px;font-weight:600;";
+      btn.onclick = () => { activeTab = id; renderTab(); };
+      tabButtons[id] = btn;
+      tabBar.appendChild(btn);
+    });
+
+    const body = document.createElement("div");
+    body.style.cssText = "display:grid;grid-template-columns:1.25fr 0.75fr;flex:1;overflow:hidden;";
+    const leftPane = document.createElement("div");
+    leftPane.style.cssText = "padding:16px;overflow-y:auto;border-right:1px solid #3f3f46;display:flex;flex-direction:column;gap:10px;";
+    const rightPane = document.createElement("div");
+    rightPane.style.cssText = "padding:16px;display:flex;flex-direction:column;gap:12px;background:#111116;overflow-y:auto;";
+
+    const previewFrame = document.createElement("div");
+    previewFrame.style.cssText = "border-radius:8px;border:1px solid #3f3f46;padding:18px;min-height:220px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,0.4);";
+    const sectionPreviewFrame = document.createElement("div");
+    sectionPreviewFrame.style.cssText = "border-radius:8px;border:1px solid #3f3f46;padding:18px;min-height:105px;display:flex;align-items:center;justify-content:center;text-align:center;";
+
+    const BASE_PALETTES = {
+      default: { bg: "#ffffff", fg: "#191919", h: "#191919", link: "#2a76dd" },
+      simple: { bg: "#ffffff", fg: "#000000", h: "#000000", link: "#00008b" },
+      sky: { bg: "#f7fbfc", fg: "#333333", h: "#333333", link: "#3b759e" },
+      beige: { bg: "#f7f2d3", fg: "#333333", h: "#333333", link: "#8b743d" },
+      serif: { bg: "#f0f1eb", fg: "#000000", h: "#383d3d", link: "#51483d" },
+      solarized: { bg: "#fdf6e3", fg: "#657b83", h: "#586e75", link: "#268bd2" },
+      moon: { bg: "#002b36", fg: "#93a1a1", h: "#eee8d5", link: "#268bd2" },
+      night: { bg: "#111111", fg: "#eeeeee", h: "#eeeeee", link: "#e7ad52" },
+      dracula: { bg: "#282a36", fg: "#f8f8f2", h: "#bd93f9", link: "#ff79c6" },
+      black: { bg: "#191919", fg: "#ffffff", h: "#ffffff", link: "#42affa" },
+      league: { bg: "#2b2b2b", fg: "#eeeeee", h: "#eeeeee", link: "#13daec" },
+      blood: { bg: "#222222", fg: "#eeeeee", h: "#eeeeee", link: "#a23333" }
+    };
+
+    const updateLivePreview = () => {
+      const base = BASE_PALETTES[state.theme] || BASE_PALETTES.default;
+      const activeBg = state.customColors ? state.bgColor : base.bg;
+      const activeFg = state.customColors ? state.mainColor : base.fg;
+      const activeH = state.customColors ? state.slideTitleColor : base.h;
+      const activeLink = state.customColors ? state.linkColor : base.link;
+
+      previewFrame.style.background = activeBg;
+      previewFrame.style.fontFamily = state.mainFont;
+      previewFrame.style.color = activeFg;
+
+      const slideH2Px = Math.round((Number(state.slideTitleSize) || 46) * 0.45);
+      const bodyPx = Math.round((Number(state.mainFontSize) || 30) * 0.45);
+
+      previewFrame.innerHTML = `
+        <div>
+          <div style="font-family:${state.headingFont};font-size:${slideH2Px}px;font-weight:700;color:${activeH};margin-bottom:10px;">
+            Content Slide Title (##)
+          </div>
+          <ul style="margin:0;padding-left:20px;font-size:${bodyPx}px;line-height:1.45;">
+            <li>Regular slide bullet text</li>
+            <li>Highlight with <span style="color:${activeLink};text-decoration:underline;">accent link</span></li>
+          </ul>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:8px;border-top:1px solid rgba(128,128,128,0.25);font-size:11px;">
+          <span style="color:${state.customColors ? state.footerColor : activeFg};">${state.footer || "(No footer)"}</span>
+          <span style="color:${state.customColors ? state.pageNumColor : activeLink};font-family:monospace;">${state.logo ? `[Logo: ${state.logo}] ` : ""}${state.slideNumber === "false" ? "" : (state.slideNumber === "c" ? "2" : "2 / 10")}</span>
+        </div>
+      `;
+
+      sectionPreviewFrame.style.background = (state.customColors && state.sectionBgColor) ? state.sectionBgColor : activeBg;
+      const secH1Px = Math.round((Number(state.sectionTitleSize) || 64) * 0.45);
+      sectionPreviewFrame.innerHTML = `
+        <div style="font-family:${state.headingFont};font-size:${secH1Px}px;font-weight:700;color:${state.customColors ? state.sectionTitleColor : activeH};">
+          Section Header (#)
+        </div>
+      `;
+    };
+
+    const makeRow = (labelText, controlEl) => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:grid;grid-template-columns:195px 1fr;gap:10px;align-items:center;background:#22222b;padding:8px 10px;border-radius:6px;";
+      const lbl = document.createElement("label");
+      lbl.textContent = labelText;
+      lbl.style.cssText = "color:#e4e4e7;font-weight:500;";
+      row.append(lbl, controlEl);
+      return row;
+    };
+
+    const makeTextInput = (key, placeholder = "") => {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = state[key] || "";
+      inp.placeholder = placeholder;
+      inp.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;box-sizing:border-box;";
+      inp.oninput = () => { state[key] = inp.value; updateLivePreview(); };
+      return inp;
+    };
+
+    const makeSelect = (key, options, onCustom = null) => {
+      const sel = document.createElement("select");
+      sel.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;";
+      options.forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        if (String(state[key]) === String(v)) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.onchange = () => {
+        state[key] = sel.value;
+        if (onCustom) onCustom(sel.value);
+        updateLivePreview();
+      };
+      return sel;
+    };
+
+    const makeCheckbox = (key, desc) => {
+      const wrap = document.createElement("label");
+      wrap.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(state[key]);
+      cb.onchange = () => { state[key] = cb.checked; updateLivePreview(); };
+      const span = document.createElement("span");
+      span.textContent = desc;
+      span.style.color = "#a1a1aa";
+      wrap.append(cb, span);
+      return wrap;
+    };
+
+    const makeColorAndSize = (colorKey, sizeKey, minPx, maxPx) => {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "display:flex;align-items:center;gap:10px;";
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.value = state[colorKey] || "#111827";
+      picker.style.cssText = "width:32px;height:26px;border:none;background:none;cursor:pointer;padding:0;";
+      picker.oninput = () => { state.customColors = true; state[colorKey] = picker.value; updateLivePreview(); };
+      wrap.appendChild(picker);
+
+      if (sizeKey) {
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = String(minPx);
+        slider.max = String(maxPx);
+        slider.value = String(state[sizeKey] || minPx);
+        slider.style.cssText = "flex:1;cursor:pointer;";
+        const badge = document.createElement("span");
+        badge.textContent = `${slider.value}px`;
+        badge.style.cssText = "font-family:monospace;color:#93c5fd;min-width:42px;text-align:right;";
+        slider.oninput = () => {
+          state.customColors = true;
+          state[sizeKey] = slider.value;
+          badge.textContent = `${slider.value}px`;
+          updateLivePreview();
+        };
+        wrap.append(slider, badge);
+      }
+      return wrap;
+    };
+
+    const FONT_CHOICES = [
+      ["'Atkinson Hyperlegible', system-ui, sans-serif", "Atkinson Hyperlegible (Accessible)"],
+      ["system-ui, -apple-system, sans-serif", "System Sans (Clean Modern)"],
+      ["'Oswald', 'Impact', 'Atkinson Hyperlegible', sans-serif", "Oswald Display (Bold Condensed)"],
+      ["'Inter', 'Helvetica Neue', Arial, sans-serif", "Helvetica / Arial"],
+      ["Georgia, 'Times New Roman', serif", "Georgia (Academic Serif)"],
+      ["'Fira Code', 'JetBrains Mono', monospace", "Monospace"]
+    ];
+
+    const renderTab = () => {
+      Object.entries(tabButtons).forEach(([id, btn]) => {
+        const isAct = id === activeTab;
+        btn.style.background = isAct ? "#2563eb" : "#22222b";
+        btn.style.color = isAct ? "#fff" : "#a1a1aa";
+      });
+      leftPane.innerHTML = "";
+
+      if (activeTab === "chrome") {
+        leftPane.appendChild(makeRow("Base Quarto Theme", makeSelect("theme", [
+          ["default", "Default"], ["simple", "Simple"], ["sky", "Sky"], ["beige", "Beige"],
+          ["serif", "Serif"], ["solarized", "Solarized"], ["moon", "Moon (Dark)"],
+          ["night", "Night (Dark)"], ["dracula", "Dracula (Dark)"], ["black", "Black"],
+          ["league", "League"], ["blood", "Blood"]
+        ], () => { state.customColors = false; })));
+
+        leftPane.appendChild(makeRow("Override Base Colors", makeCheckbox("customColors", "Use Tab 2 custom color palette instead of base theme")));
+
+        // Corner Logo + Upload
+        const logoWrap = document.createElement("div");
+        logoWrap.style.cssText = "display:flex;gap:6px;align-items:center;";
+        const logoInp = makeTextInput("logo", "e.g., assets/logo.png");
+        const logoUpBtn = document.createElement("button");
+        logoUpBtn.type = "button";
+        logoUpBtn.textContent = "Upload...";
+        logoUpBtn.style.cssText = "background:#2e2e38;color:#fff;border:1px solid #444;border-radius:4px;padding:5px 9px;cursor:pointer;white-space:nowrap;";
+        const logoFile = document.createElement("input");
+        logoFile.type = "file";
+        logoFile.accept = "image/*";
+        logoFile.style.display = "none";
+        logoUpBtn.onclick = () => logoFile.click();
+        logoFile.onchange = () => {
+          const f = logoFile.files?.[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = async () => {
+            const b64 = String(r.result).split(",")[1];
+            const res = await fetch(`${ctx.API}/slide/upload-asset`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ filename: f.name, data_base64: b64 })
+            });
+            if (res.ok) {
+              const d = await res.json();
+              state.logo = d.path;
+              logoInp.value = d.path;
+              updateLivePreview();
+            }
+          };
+          r.readAsDataURL(f);
+        };
+        logoWrap.append(logoInp, logoUpBtn, logoFile);
+        leftPane.appendChild(makeRow("Corner Logo", logoWrap));
+
+        leftPane.appendChild(makeRow("Footer Text", makeTextInput("footer", "e.g., Course Name • Lecture 1")));
+        leftPane.appendChild(makeRow("Page Numbers", makeSelect("slideNumber", [
+          ["c/t", "Current / Total (e.g., 2 / 15)"],
+          ["c", "Current Slide Only (e.g., 2)"],
+          ["h.v", "Horizontal.Vertical (e.g., 2.1)"],
+          ["false", "Hidden (Off)"]
+        ])));
+        leftPane.appendChild(makeRow("Slide Transition", makeSelect("transition", [
+          ["none", "None (Instant)"], ["fade", "Fade"], ["slide", "Slide"],
+          ["convex", "Convex"], ["concave", "Concave"], ["zoom", "Zoom"]
+        ])));
+        leftPane.appendChild(makeRow("Canvas Size Preset", makeSelect("width", [
+          ["1050", "Standard 16:10 (1050 × 700)"],
+          ["1920", "Widescreen Full HD (1920 × 1080)"],
+          ["1280", "Widescreen HD (1280 × 720)"]
+        ], (w) => { state.height = w === "1920" ? "1080" : w === "1280" ? "720" : "700"; })));
+        leftPane.appendChild(makeRow("Navigation Arrows", makeCheckbox("controls", "Show bottom-right navigation arrows")));
+        leftPane.appendChild(makeRow("Progress Bar", makeCheckbox("progress", "Show thin progress bar at bottom")));
+        leftPane.appendChild(makeRow("Vertical Centering", makeCheckbox("center", "Vertically center slide content")));
+        leftPane.appendChild(makeRow("Scrollable Overflow", makeCheckbox("scrollable", "Allow vertical scrolling on dense slides")));
+        leftPane.appendChild(makeRow("Chalkboard Tools", makeCheckbox("chalkboard", "Enable Reveal.js chalkboard drawing tools")));
+      } else if (activeTab === "typography") {
+        const makeSliderOnly = (key, minV, maxV, stepV, unit) => {
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "display:flex;align-items:center;gap:10px;";
+          const s = document.createElement("input");
+          s.type = "range";
+          s.min = String(minV);
+          s.max = String(maxV);
+          s.step = String(stepV);
+          s.value = String(state[key] ?? minV);
+          s.style.cssText = "flex:1;cursor:pointer;";
+          const b = document.createElement("span");
+          b.textContent = `${s.value}${unit}`;
+          b.style.cssText = "font-family:monospace;color:#93c5fd;min-width:46px;text-align:right;";
+          s.oninput = () => { state[key] = s.value; b.textContent = `${s.value}${unit}`; updateLivePreview(); };
+          wrap.append(s, b);
+          return wrap;
+        };
+
+        leftPane.appendChild(makeRow("Enable Custom Colors", makeCheckbox("customColors", "Override base theme colors with palette below")));
+        leftPane.appendChild(makeRow("Slide Background Color", makeColorAndSize("bgColor", null)));
+        leftPane.appendChild(makeRow("Bg Image Blur (Global)", makeSliderOnly("bgBlur", 0, 24, 1, "px")));
+        leftPane.appendChild(makeRow("Bg Brightness (Global)", makeSliderOnly("bgBrightness", 20, 160, 5, "%")));
+        leftPane.appendChild(makeRow("Body Font Family", makeSelect("mainFont", FONT_CHOICES)));
+        leftPane.appendChild(makeRow("Body Color & Size", makeColorAndSize("mainColor", "mainFontSize", 18, 52)));
+        leftPane.appendChild(makeRow("Heading Font Family", makeSelect("headingFont", FONT_CHOICES)));
+        leftPane.appendChild(makeRow("Slide Title (##) Style", makeColorAndSize("slideTitleColor", "slideTitleSize", 28, 84)));
+        leftPane.appendChild(makeRow("Section Title (#) Style", makeColorAndSize("sectionTitleColor", "sectionTitleSize", 36, 110)));
+        leftPane.appendChild(makeRow("Section Slide Bg", makeColorAndSize("sectionBgColor", null)));
+        leftPane.appendChild(makeRow("Title Slide Title", makeColorAndSize("titleSlideTitleColor", null)));
+        leftPane.appendChild(makeRow("Title Slide Subtitle", makeColorAndSize("titleSlideSubColor", null)));
+        leftPane.appendChild(makeRow("Links & Accents", makeColorAndSize("linkColor", null)));
+        leftPane.appendChild(makeRow("Footer Color & Size", makeColorAndSize("footerColor", "footerSize", 10, 28)));
+        leftPane.appendChild(makeRow("Page Count Style", makeColorAndSize("pageNumColor", "pageNumSize", 10, 28)));
+      } else if (activeTab === "custom") {
+        const cssArea = document.createElement("textarea");
+        cssArea.value = state.customCss || "";
+        cssArea.placeholder = ".reveal .slides section ul li { margin-bottom: 12px; }";
+        cssArea.style.cssText = "flex:1;min-height:360px;background:#111116;color:#a5f3fc;border:1px solid #3f3f46;border-radius:6px;padding:10px;font-family:monospace;font-size:12px;line-height:1.5;resize:none;";
+        cssArea.oninput = () => { state.customCss = cssArea.value; };
+        leftPane.appendChild(cssArea);
+      }
+      updateLivePreview();
+    };
+
+    presetSel.onchange = () => {
+      const v = presetSel.value;
+      delPresetBtn.style.display = v.startsWith("user:") ? "inline-block" : "none";
+      if (!v) return;
+      if (v.startsWith("builtin:")) Object.assign(state, JSON.parse(JSON.stringify(BUILTIN_PRESETS[v.slice(8)])));
+      else if (v.startsWith("user:")) Object.assign(state, JSON.parse(JSON.stringify(userPresets[v.slice(5)])));
+      renderTab();
+    };
+
+    savePresetBtn.onclick = async () => {
+      const name = window.prompt("Preset name:");
+      if (!name || !name.trim()) return;
+      const clean = name.trim();
+      userPresets[clean] = JSON.parse(JSON.stringify(state));
+      await fetch(`${ctx.API}/theme-presets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ presets: userPresets })
+      }).catch(() => {});
+      refreshPresets(`user:${clean}`);
+      delPresetBtn.style.display = "inline-block";
+    };
+
+    delPresetBtn.onclick = async () => {
+      const v = presetSel.value;
+      if (!v.startsWith("user:")) return;
+      delete userPresets[v.slice(5)];
+      await fetch(`${ctx.API}/theme-presets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ presets: userPresets })
+      }).catch(() => {});
+      refreshPresets("");
+      delPresetBtn.style.display = "none";
+    };
+
+    const metaNote = document.createElement("div");
+    metaNote.style.cssText = "background:#18181f;border:1px solid #2e2e3a;border-radius:6px;padding:10px;color:#a1a1aa;line-height:1.45;font-size:11px;";
+    metaNote.textContent = "Presentation Title, Subtitle, Author, Institute, and Date are managed via the Metadata button in the top formatting bar.";
+
+    rightPane.append("Live Preview", previewFrame, sectionPreviewFrame, metaNote);
+    body.append(leftPane, rightPane);
+    dialog.append(topBar, presetBar, tabBar, body);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+
+    cancelBtn.onclick = () => overlay.remove();
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+    saveBtn.onclick = async () => {
+      saveBtn.textContent = "Saving...";
+      const cssOutput = serializeCss(state);
+      await fetch(`${ctx.API}/theme-css`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: cssOutput })
+      }).catch(() => {});
+      const updatedQmd = updateFrontmatter(ctx.getQmd(), state);
+      overlay.remove();
+      await ctx.saveQmd(updatedQmd);
+    };
+
+    renderTab();
+  };
+
+  return { openEditor };
+}

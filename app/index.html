@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quarto Paper Studio</title>
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="mode-edit">
+  <header id="app-header">
+    <nav id="menubar" aria-label="Application Menu">
+      <div class="menubar-left">
+        <div class="dropdown">
+          <button type="button" class="menu-trigger" id="btn-file-menu">File</button>
+          <div class="dropdown-menu hidden" id="file-menu">
+            <button type="button" data-file-action="open">Open Existing File...</button>
+            <button type="button" id="btn-workspace-files" class="menu-item"><span>Workspace Files...</span><kbd>Ctrl+O</kbd></button>
+            <button type="button" data-file-action="new-blank">New Blank Document...</button>
+            <button type="button" id="btn-new-from-template">New from Template...</button>
+            <button type="button" id="btn-save-as" class="menu-item"><span>Save As...</span><kbd>Ctrl+Shift+S</kbd></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-stop" class="menu-danger">Stop Server</button>
+          </div>
+        </div>
+
+        <div class="dropdown">
+          <button type="button" class="menu-trigger" id="btn-view-menu">View</button>
+          <div class="dropdown-menu hidden menu-wide" id="view-menu">
+            <button type="button" id="btn-outline" class="menu-item"><span>Toggle Outline</span></button>
+            <button type="button" id="btn-files-sidebar" class="menu-item"><span>Toggle Files</span></button>
+            <button type="button" id="btn-toggle-format-bar" class="menu-item"><span>Hide Formatting Bar</span></button>
+            <button type="button" id="btn-zen-mode" class="menu-item"><span>Zen Mode</span><kbd>Alt+Z</kbd></button>
+            <button type="button" id="btn-fullscreen-editor" class="menu-item" title="Toggle Full Screen (Ctrl+Shift+F)"><span>Full Screen</span><kbd>Ctrl+Shift+F</kbd></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-zoom-in" class="menu-item"><span>Zoom In</span><kbd>Ctrl+=</kbd></button>
+            <button type="button" id="btn-zoom-out" class="menu-item"><span>Zoom Out</span><kbd>Ctrl+-</kbd></button>
+            <button type="button" id="btn-zoom-reset" class="menu-item"><span>Reset Zoom (<span id="view-zoom-val">16px</span>)</span><kbd>Ctrl+0</kbd></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-appearance" class="menu-item"><span>Editor Appearance...</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="menubar-center">
+        <span id="doc-title">Quarto Paper Studio</span>
+        <div class="mode-segmented" role="group" aria-label="Layout Mode">
+          <button type="button" class="mode-seg-btn" data-mode="edit" title="Editor Only (Ctrl+\)">Edit</button>
+          <button type="button" class="mode-seg-btn" data-mode="split" title="Split View (Ctrl+\)">Split</button>
+          <button type="button" class="mode-seg-btn" data-mode="preview" title="Preview Only (Ctrl+\)">Preview</button>
+          <button type="button" class="mode-seg-btn hidden" id="btn-mode-slides" data-mode="slides" title="Exclusive Visual Slide Editor (Locks raw text editor)">Slide Editor</button>
+        </div>
+      </div>
+
+      <div class="menubar-right">
+        <span id="status-text">Loading...</span>
+        <span id="preview-badge" class="preview-badge hidden" title="HTML preview status"></span>
+        <div class="render-split dropdown">
+          <button type="button" id="btn-render" class="toolbar-btn" title="Render HTML Preview (Ctrl+Shift+K)" disabled>Render</button>
+          <button type="button" id="btn-render-menu" class="toolbar-btn render-caret" title="Render Options" aria-label="Render Options">&#9662;</button>
+          <div class="dropdown-menu dropdown-menu-right hidden" id="render-menu" style="min-width: 210px;">
+            <button type="button" id="btn-auto-render">Auto-Render on Save: Off</button>
+            <div class="dropdown-divider"></div>
+            <div class="dropdown-label">YAML Output Formats</div>
+            <div id="render-yaml-formats"></div>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-render-custom-format">Render Custom Format...</button>
+          </div>
+        </div>
+        <button type="button" id="btn-git-panel" class="toolbar-btn" title="Document Revision History (Local Git)">Git</button>
+        <button type="button" id="btn-save" class="primary" disabled>Save</button>
+      </div>
+    </nav>
+
+    <div id="format-bar" aria-label="Document Formatting">
+      <div class="toolbar-group" id="toolbar-center"></div>
+      <div class="toolbar-group" id="format-bar-right">
+        <button type="button" id="btn-meta" title="Edit YAML Metadata">Metadata</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="workspace">
+    <div id="welcome-screen" class="hidden">
+      <div class="welcome-card">
+        <h1>Quarto Paper Studio</h1>
+        <p>Open an existing <code>.qmd</code> document or create a new one anywhere on your system.</p>
+        <div class="welcome-actions">
+          <button type="button" id="welcome-open" class="primary">Open Existing Document...</button>
+          <button type="button" id="welcome-blank">Create Blank Document...</button>
+        </div>
+        <div class="welcome-templates">
+          <label for="welcome-template-select">Or start from a template:</label>
+          <div class="welcome-template-row">
+            <select id="welcome-template-select"></select>
+            <button type="button" id="welcome-from-template">Create from Template...</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside id="outline-sidebar" class="hidden">
+      <div class="sidebar-tabs" role="tablist" aria-label="Sidebar View">
+        <button type="button" id="tab-sidebar-outline" class="sidebar-tab active" role="tab" aria-selected="true">Outline</button>
+        <button type="button" id="tab-sidebar-files" class="sidebar-tab" role="tab" aria-selected="false">Files</button>
+        <button type="button" id="btn-sidebar-close" class="sidebar-close-btn" title="Close sidebar (Esc)" aria-label="Close sidebar">×</button>
+      </div>
+      <ul id="outline-list"></ul>
+      <div id="files-pane" class="hidden">
+        <div class="files-pane-header">
+          <span id="files-folder-label" title="Current workspace folder">Workspace</span>
+          <button type="button" id="btn-files-new" class="toolbar-btn" title="Create new .qmd file in workspace">+ New</button>
+        </div>
+        <ul id="files-list"></ul>
+      </div>
+    </aside>
+
+    <main id="editor-pane">
+      <div id="editor-host"></div>
+    </main>
+
+    <section id="preview-pane">
+      <div id="preview-banner" class="preview-banner hidden">
+        <span id="preview-banner-text">Preview is outdated.</span>
+        <button type="button" id="btn-banner-render" class="toolbar-btn">Render Now</button>
+      </div>
+      <div id="preview-empty" class="preview-empty hidden">
+        <p id="preview-empty-msg">No HTML preview generated yet for this document.</p>
+        <pre id="preview-error-log" class="preview-error-log hidden"></pre>
+        <button type="button" id="btn-empty-render" class="primary">Render HTML Preview</button>
+      </div>
+      <iframe id="preview-frame" src="about:blank" title="Quarto Preview"></iframe>
+    </section>
+  </div>
+
+  <div id="stopped-overlay" class="hidden">
+    <div class="stopped-card">
+      <h2>Server Stopped</h2>
+      <p>Quarto Paper Studio has shut down cleanly. You can close this browser tab.</p>
+    </div>
+  </div>
+
+  <script type="module" src="/dist/bundle.js"></script>
+
+<div id="git-history-modal" class="git-popover hidden" role="dialog" aria-label="Document Revision History">
+  <div class="git-popover-card">
+    <div class="modal-header">
+      <h2 id="git-history-title">Document Revision History (Local Git)</h2>
+      <button type="button" id="btn-close-git-history" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="git-repo-status" style="margin-bottom: 10px; font-size: 13px;"></div>
+      <div id="git-progress-status" class="git-progress hidden" aria-live="polite"></div>
+      <div id="git-init-panel" class="hidden" style="margin-bottom: 14px;">
+        <button type="button" id="btn-git-init">Initialize Git Repository in Document Folder</button>
+      </div>
+      <div id="git-diff-section" class="git-diff-section hidden">
+        <div id="git-unsaved-banner" class="git-unsaved-banner hidden">
+          <span>Editor has unsaved changes not yet on disk.</span>
+          <button type="button" id="btn-git-save-refresh" class="toolbar-btn">Save &amp; Refresh Diff</button>
+        </div>
+        <div class="git-diff-subheader">
+          <span>Working Tree Changes</span>
+          <span id="git-diff-target-label" class="git-diff-target-label"></span>
+        </div>
+        <div id="git-changed-files" class="git-changed-files"></div>
+        <pre id="git-diff-viewer" class="git-diff-viewer" aria-label="Diff Preview"></pre>
+      </div>
+      <div id="git-commit-panel" class="hidden" style="display: flex; gap: 8px; margin-bottom: 14px;">
+        <input type="text" id="git-commit-note" placeholder="Optional revision note (timestamp added automatically)" style="flex: 1; padding: 6px 8px;" />
+        <button type="button" id="btn-git-commit">Commit Revision</button>
+      </div>
+      <div id="git-commit-list" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px;"></div>
+    </div>
+  </div>
+</div>
+
+
+<div id="zen-status-pill" aria-live="polite">
+  <span id="zen-status-dot" class="zen-dot"></span>
+  <span id="zen-status-text">Saved</span>
+  <button type="button" id="btn-exit-zen" title="Exit Zen Mode (Alt+Z)">Exit</button>
+</div>
+
+</body>
+</html>

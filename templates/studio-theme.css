@@ -1,0 +1,40 @@
+/* STUDIO_THEME_JSON: {"theme":"default","bgColor":"#ffffff","bgBlur":"0","bgBrightness":"100","mainFont":"'Atkinson Hyperlegible', system-ui, sans-serif","mainFontSize":"30","mainColor":"#1f2937","linkColor":"#2563eb","headingFont":"'Atkinson Hyperlegible', system-ui, sans-serif","slideTitleSize":"46","slideTitleColor":"#111827","sectionTitleSize":"64","sectionTitleColor":"#111827","sectionBgColor":"#f8fafc","titleSlideTitleColor":"#111827","titleSlideSubColor":"#4b5563","footerSize":"15","footerColor":"#6b7280","pageNumSize":"15","pageNumColor":"#6b7280"} */
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@600;700&display=swap');
+:root {
+  --r-background-color: #ffffff;
+  --r-main-font: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --r-main-font-size: 30px;
+  --r-main-color: #1f2937;
+  --r-link-color: #2563eb;
+  --r-heading-font: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --r-heading-color: #111827;
+}
+.reveal, .reveal-viewport {
+  background-color: #ffffff !important;
+  font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important;
+  font-size: 30px !important;
+  color: #1f2937 !important;
+}
+.reveal .slides section { color: #1f2937; font-size: 30px; }
+.reveal .slides section h2 {
+  font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important;
+  font-size: 46px !important;
+  color: #111827 !important;
+}
+.reveal .slides section.title-slide h1,
+.reveal .slides section:not(#title-slide):has(> h1:only-child) h1 {
+  font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important;
+  font-size: 64px !important;
+  color: #111827 !important;
+}
+.reveal .slides section.title-slide,
+.reveal .slides section:not(#title-slide):has(> h1:only-child) {
+  background-color: #f8fafc !important;
+}
+#title-slide .title { color: #111827 !important; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important; }
+#title-slide .subtitle, #title-slide .author, #title-slide .institute, #title-slide .date { color: #4b5563 !important; }
+.reveal a { color: #2563eb !important; }
+.reveal .footer, .reveal .footer p { font-size: 15px !important; color: #6b7280 !important; }
+.reveal .slide-number, .reveal .slide-number a { font-size: 15px !important; color: #6b7280 !important; }
+/* STUDIO_CUSTOM_CSS_START */
+/* STUDIO_CUSTOM_CSS_END */

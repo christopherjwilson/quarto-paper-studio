@@ -80,12 +80,12 @@ function insertBlock(view, snippet) {
   view.focus();
 }
 
-export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite }) {
+export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite, onOpenDiagram, onSlideFormat }) {
   container.innerHTML = `
-    <button type="button" data-action="h1" title="Heading 1">H1</button>
-    <button type="button" data-action="h2" title="Heading 2">H2</button>
-    <button type="button" data-action="h3" title="Heading 3">H3</button>
-    <span class="toolbar-sep"></span>
+    <button type="button" class="paper-only-tool" data-action="h1" title="Heading 1">H1</button>
+    <button type="button" class="paper-only-tool" data-action="h2" title="Heading 2">H2</button>
+    <button type="button" class="paper-only-tool" data-action="h3" title="Heading 3">H3</button>
+    <span class="toolbar-sep paper-only-tool"></span>
     <button type="button" data-action="bold" title="Bold"><b>B</b></button>
     <button type="button" data-action="italic" title="Italic"><i>I</i></button>
     <button type="button" data-action="code" title="Inline Code">&lt;c&gt;</button>
@@ -93,14 +93,18 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     <span class="toolbar-sep"></span>
     <button type="button" data-action="ul" title="Bullet List">• List</button>
     <button type="button" data-action="ol" title="Numbered List">1. List</button>
+    <button type="button" class="slide-only-tool" data-action="indent" title="Indent List Item">Indent</button>
+    <button type="button" data-action="outdent" title="Outdent List Item">Outdent</button>
     <button type="button" data-action="quote" title="Blockquote">&ldquo; Quote</button>
-    <span class="toolbar-sep"></span>
-    <button type="button" data-action="footnote" title="Footnote">Fn</button>
-    <button type="button" data-action="math-inline" title="Inline Math">$x$</button>
-    <button type="button" data-action="math-display" title="Display Math">$$</button>
-    <button type="button" data-action="chunk" title="Code Chunk">+ Chunk</button>
-    <button type="button" data-action="image" title="Insert Figure">Figure</button>
-    <button type="button" data-action="zotero" title="Insert Citation from Zotero (Ctrl+Shift+C)">Zotero</button>
+    <button type="button" class="slide-only-tool" data-action="fragment" title="Toggle Slide Fragment Animation">Fragment</button>
+    <span class="toolbar-sep paper-only-tool"></span>
+    <button type="button" class="paper-only-tool" data-action="footnote" title="Footnote">Fn</button>
+    <button type="button" class="paper-only-tool" data-action="math-inline" title="Inline Math">$x$</button>
+    <button type="button" class="paper-only-tool" data-action="math-display" title="Display Math">$$</button>
+    <button type="button" class="paper-only-tool" data-action="chunk" title="Code Chunk">+ Chunk</button>
+    <button type="button" class="paper-only-tool" data-action="diagram" title="Insert or Edit Mermaid Flowchart Diagram">Diagram</button>
+    <button type="button" class="paper-only-tool" data-action="image" title="Insert Figure">Figure</button>
+    <button type="button" class="paper-only-tool" data-action="zotero" title="Insert Citation from Zotero (Ctrl+Shift+C)">Zotero</button>
     <input type="file" id="toolbar-image-input" accept="image/*" style="display:none" />
   `;
 
@@ -113,9 +117,20 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     }
   });
 
+  container.addEventListener("mousedown", (e) => {
+    if (document.body.classList.contains("mode-slides") && e.target.closest("button")) {
+      e.preventDefault();
+    }
+  });
+
   container.addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
+    const action = btn.dataset.action;
+    if (document.body.classList.contains("mode-slides")) {
+      if (onSlideFormat) await onSlideFormat(action);
+      return;
+    }
     const view = getView();
     if (!view) return;
 
@@ -196,6 +211,9 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
       }
       case "image":
         fileInput.click();
+        break;
+      case "diagram":
+        if (onOpenDiagram) await onOpenDiagram();
         break;
       case "zotero":
         if (onZoteroCite) onZoteroCite();

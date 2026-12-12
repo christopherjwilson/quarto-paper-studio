@@ -571,6 +571,14 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         if (!target.endsWith(".qmd")) target += ".qmd";
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, tplContent, "utf8");
+        if (tplContent.includes("studio-theme.css")) {
+          const destCss = path.join(path.dirname(target), "studio-theme.css");
+          const srcCss = path.join(templatesDir, "studio-theme.css");
+          const hasCss = await fs.access(destCss).then(() => true).catch(() => false);
+          if (!hasCss) {
+            await fs.copyFile(srcCss, destCss).catch(() => {});
+          }
+        }
         await switchDocument(target);
         sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent }, origin);
         return;
@@ -953,7 +961,7 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         try {
           const rawQmd = await fs.readFile(qmdPath, "utf8");
           const yamlFormats = extractYamlFormatKeys(rawQmd);
-          const htmlTarget = yamlFormats.includes("apaquarto-html") ? "apaquarto-html" : "html";
+          const htmlTarget = yamlFormats.includes("apaquarto-html") ? "apaquarto-html" : yamlFormats.includes("revealjs") ? "revealjs" : "html";
           await execFileRenderAsync(
             "quarto",
             ["render", path.basename(qmdPath), "--to", htmlTarget],
@@ -1040,6 +1048,60 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         const outMatch = combined.match(/Output created:\s*(.+)/);
         const outputFile = outMatch ? outMatch[1].trim() : null;
         sendJson(res, 200, { ok: true, format, outputFile, output: combined.trim() }, origin);
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/theme-presets") {
+        const presetsFile = path.join(os.homedir(), ".config", "quarto-paper-studio", "slide-themes.json");
+        let presets = {};
+        try { presets = JSON.parse(await fs.readFile(presetsFile, "utf8")); } catch {}
+        sendJson(res, 200, { presets }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/theme-presets") {
+        const body = await readJsonBody(req);
+        const cfgDir = path.join(os.homedir(), ".config", "quarto-paper-studio");
+        await fs.mkdir(cfgDir, { recursive: true });
+        await fs.writeFile(path.join(cfgDir, "slide-themes.json"), JSON.stringify(body.presets || {}, null, 2), "utf8");
+        sendJson(res, 200, { ok: true }, origin);
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/theme-css") {
+        const { projectDir } = getActiveDoc();
+        const cssPath = projectDir ? path.join(projectDir, "studio-theme.css") : "";
+        const content = cssPath ? await fs.readFile(cssPath, "utf8").catch(() => "") : "";
+        sendJson(res, 200, { content, path: cssPath }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/theme-css") {
+        const { projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const cssPath = path.join(projectDir, "studio-theme.css");
+        await fs.writeFile(cssPath, String(body.content || ""), "utf8");
+        sendJson(res, 200, { ok: true, filename: "studio-theme.css" }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/slide/upload-asset") {
+        const { projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const safeName = path.basename(String(body.filename || "asset.png"));
+        const b64 = String(body.data_base64 || body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "");
+        const assetsOut = path.join(projectDir, "assets");
+        await fs.mkdir(assetsOut, { recursive: true });
+        await fs.writeFile(path.join(assetsOut, safeName), Buffer.from(b64, "base64"));
+        sendJson(res, 200, { ok: true, path: `assets/${safeName}` }, origin);
         return;
       }
 

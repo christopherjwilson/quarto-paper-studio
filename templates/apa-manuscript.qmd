@@ -1,0 +1,98 @@
+---
+title: "Full Title of the Manuscript: A Subtitle if Appropriate"
+shorttitle: "SHORT RUNNING HEAD"
+author:
+  - name: "First Author"
+    corresponding: true
+    orcid: "0000-0000-0000-0000"
+    email: "author@university.edu"
+    affiliations:
+      - name: "University Name"
+        department: "Department of Psychology"
+        address: "123 Academic Way"
+        city: "City"
+        region: "State"
+        postal-code: "00000"
+  - name: "Second Author"
+    affiliations:
+      - name: "University Name"
+        department: "Department of Psychology"
+author-note:
+  status-changes:
+    affiliation-change: ~
+    deceased: ~
+  disclosures:
+    study-registration: ~
+    data-sharing: ~
+    related-report: ~
+    conflict-of-interest: ~
+    financial-support: ~
+    gratitude: ~
+    author-contribution: ~
+abstract: "Write a single-paragraph abstract (typically 150-250 words) summarizing the problem, participants, method, key findings, and conclusions."
+keywords: [keyword one, keyword two, keyword three]
+bibliography: references.bib
+format:
+  apaquarto-typst:
+    keep-typ: false
+  apaquarto-html: default
+---
+
+Begin the introduction immediately on the first page of body text without an Introduction heading (per APA 7th edition guidelines). Add entries to `references.bib` to cite sources, and refer to figures and tables with `@fig-example` and `@tbl-example`.
+
+## Literature Review Subsection (Level 2)
+
+Level 2 headings are flush-left and bold. Use them to organize major subsections within the introduction.
+
+### Specific Topic Subheading (Level 3)
+
+Level 3 headings are flush-left and bold italic.
+
+#### Inline Run-In Heading (Level 4)
+
+Level 4 headings render as indented bold text ending with a period, continuing directly into the paragraph.
+
+##### Inline Italic Run-In Heading (Level 5)
+
+Level 5 headings render as indented bold italic text ending with a period.
+
+# Method
+
+## Participants
+
+Describe sample size, demographics, recruitment criteria, and compensation.
+
+## Measures and Procedure
+
+Detail instruments, experimental conditions, and ethical approval.
+
+# Results
+
+Report descriptive and inferential statistics in text and reference `@tbl-example` and `@fig-example`.
+
+```{r}
+#| label: tbl-example
+#| tbl-cap: "Descriptive Statistics by Condition"
+#| apa-note: "Note. M = mean; SD = standard deviation."
+knitr::kable(head(iris[, 1:4], 4), digits = 2)
+```
+
+```{r}
+#| label: fig-example
+#| fig-cap: "Relationship Between Speed and Stopping Distance"
+#| apa-note: "Note. Data from the base R cars dataset."
+plot(cars$speed, cars$dist, xlab = "Speed (mph)", ylab = "Stopping Distance (ft)")
+```
+
+# Discussion
+
+Interpret the findings, theoretical and practical implications, limitations, and directions for future research.
+
+# References
+
+::: {#refs}
+:::
+
+# Supplemental Materials {.appendix}
+
+Supplementary materials, instruments, or additional tables placed after the References section are automatically labeled as Appendix (or Appendix A, B, C when multiple appendix headings exist).
