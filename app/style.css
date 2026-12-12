@@ -632,3 +632,295 @@ body.mode-edit .cm-content {
   background: var(--bg);
   color: var(--text);
 }
+
+/* File Menu Dropdown */
+.dropdown {
+  position: relative;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 210px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 4px 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+}
+
+.dropdown-menu.hidden {
+  display: none;
+}
+
+.dropdown-menu button {
+  width: 100%;
+  text-align: left;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  color: var(--text) !important;
+}
+
+.dropdown-menu button:hover {
+  background: var(--hover-bg, #eaeef2) !important;
+}
+
+.dropdown-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.dropdown-label {
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Blank / Welcome Screen */
+#welcome-screen {
+  position: absolute;
+  inset: var(--toolbar-h) 0 0 0;
+  background: var(--bg);
+  color: var(--text);
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#welcome-screen.hidden {
+  display: none;
+}
+
+.welcome-card {
+  width: 460px;
+  max-width: 92vw;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 28px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
+.welcome-card h1 {
+  margin: 0 0 8px 0;
+  font-size: 20px;
+}
+
+.welcome-card p {
+  margin: 0 0 20px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.welcome-actions button,
+.welcome-template-row button {
+  padding: 8px 14px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.welcome-actions button.primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.welcome-templates label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.welcome-template-row {
+  display: flex;
+  gap: 8px;
+}
+
+.welcome-template-row select {
+  flex: 1;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* Stopped Server Full-Screen Overlay */
+#stopped-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.86);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stopped-overlay.hidden {
+  display: none;
+}
+
+.stopped-card {
+  background: #1c2128;
+  color: #e6edf3;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  padding: 28px 34px;
+  text-align: center;
+  max-width: 420px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.stopped-card h2 {
+  margin: 0 0 10px 0;
+  font-size: 20px;
+}
+
+.stopped-card p {
+  margin: 0;
+  font-size: 14px;
+  color: #8b949e;
+  line-height: 1.5;
+}
+
+/* Two-Tier Application Header */
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#app-header {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  z-index: 600;
+}
+
+#menubar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.menubar-left,
+.menubar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.menubar-center {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40vw;
+}
+
+.menu-trigger {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.menu-trigger:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+#menubar #btn-save {
+  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+#menubar #btn-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dropdown-menu button.menu-danger {
+  color: #cf222e !important;
+}
+
+#format-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 4px 10px;
+  gap: 8px;
+  background: var(--bg);
+}
+
+#format-bar button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#format-bar button:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+#toolbar-center {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#workspace {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
+}
+
+#welcome-screen {
+  inset: 0 !important;
+}

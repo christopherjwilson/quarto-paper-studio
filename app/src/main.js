@@ -210,14 +210,144 @@ mountFormattingToolbar({
   onZoteroCite: insertZoteroCayw
 });
 
+const welcomeScreen = document.getElementById("welcome-screen");
+const stoppedOverlay = document.getElementById("stopped-overlay");
+const fileMenuBtn = document.getElementById("btn-file-menu");
+const fileMenu = document.getElementById("file-menu");
+const fileMenuTemplates = document.getElementById("file-menu-templates");
+const welcomeTemplateSelect = document.getElementById("welcome-template-select");
+
+let hasOpenDoc = false;
+
+async function waitForPreviewReady(timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch("http://127.0.0.1:4203/", { cache: "no-store" });
+      if (res.ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  previewFrame.src = `http://127.0.0.1:4203/?t=${Date.now()}`;
+}
+
+async function loadDocumentIntoEditor({ path: docPath, content }) {
+  hasOpenDoc = true;
+  savedContent = content || "";
+  titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
+  welcomeScreen.classList.add("hidden");
+
+  if (view) {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: savedContent },
+      selection: { anchor: 0 }
+    });
+  }
+
+  saveBtn.disabled = true;
+  outline.render();
+  await refreshBibEntries();
+  statusEl.textContent = "Rendering...";
+  await waitForPreviewReady();
+  statusEl.textContent = "Ready";
+}
+
+function confirmDiscardIfDirty() {
+  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
+    return window.confirm("You have unsaved changes. Discard them and switch files?");
+  }
+  return true;
+}
+
+async function handleFileAction(endpoint, payload = {}) {
+  fileMenu.classList.add("hidden");
+  if (!confirmDiscardIfDirty()) return;
+
+  statusEl.textContent = "Waiting for file dialog...";
+  try {
+    const res = await fetch(`${API_BASE}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.cancelled) {
+      statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
+      return;
+    }
+    await loadDocumentIntoEditor(data);
+  } catch (err) {
+    statusEl.textContent = `File error: ${err.message}`;
+    window.alert(`Could not open/create file:\n${err.message}`);
+  }
+}
+
+async function loadTemplatesList() {
+  try {
+    const res = await fetch(`${API_BASE}/templates`, { cache: "no-store" });
+    const data = await res.json();
+    const templates = data.templates || [];
+
+    fileMenuTemplates.innerHTML = "";
+    welcomeTemplateSelect.innerHTML = "";
+
+    for (const tpl of templates) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = tpl.replace(/\.qmd$/, "");
+      btn.addEventListener("click", () => handleFileAction("/file/new-template", { template: tpl }));
+      fileMenuTemplates.appendChild(btn);
+
+      const opt = document.createElement("option");
+      opt.value = tpl;
+      opt.textContent = tpl.replace(/\.qmd$/, "");
+      welcomeTemplateSelect.appendChild(opt);
+    }
+  } catch {}
+}
+
+const viewMenuBtn = document.getElementById("btn-view-menu");
+const viewMenu = document.getElementById("view-menu");
+
+function closeAllMenus() {
+  fileMenu.classList.add("hidden");
+  if (viewMenu) viewMenu.classList.add("hidden");
+}
+
+fileMenuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isHidden = fileMenu.classList.contains("hidden");
+  closeAllMenus();
+  if (isHidden) fileMenu.classList.remove("hidden");
+});
+
+if (viewMenuBtn && viewMenu) {
+  viewMenuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = viewMenu.classList.contains("hidden");
+    closeAllMenus();
+    if (isHidden) viewMenu.classList.remove("hidden");
+  });
+}
+
+document.addEventListener("click", closeAllMenus);
+
+fileMenu.querySelector("[data-file-action=open]").addEventListener("click", () => handleFileAction("/file/open"));
+fileMenu.querySelector("[data-file-action=new-blank]").addEventListener("click", () => handleFileAction("/file/new-blank"));
+document.getElementById("welcome-open").addEventListener("click", () => handleFileAction("/file/open"));
+document.getElementById("welcome-blank").addEventListener("click", () => handleFileAction("/file/new-blank"));
+document.getElementById("welcome-from-template").addEventListener("click", () => {
+  const tpl = welcomeTemplateSelect.value;
+  if (tpl) handleFileAction("/file/new-template", { template: tpl });
+});
+
 async function init() {
   try {
+    await loadTemplatesList();
+
     const res = await fetch(`${API_BASE}/qmd`, { cache: "no-store" });
     const data = await res.json();
-    savedContent = data.content || "";
-    titleEl.textContent = (data.path || "").split("/").pop() || "Quarto Paper Studio";
-
-    await refreshBibEntries();
 
     const outlineListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) outline.render();
@@ -253,8 +383,9 @@ async function init() {
 
     view = createQuartoEditor({
       parent: editorHost,
-      initialDoc: savedContent,
+      initialDoc: data.content || "",
       onDocChange(current) {
+        if (!hasOpenDoc) return;
         const dirty = current !== savedContent;
         saveBtn.disabled = !dirty;
         statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
@@ -270,8 +401,14 @@ async function init() {
       ]
     });
 
-    outline.render();
-    statusEl.textContent = "Ready";
+    if (data.open === false || !data.path) {
+      hasOpenDoc = false;
+      welcomeScreen.classList.remove("hidden");
+      titleEl.textContent = "Quarto Paper Studio";
+      statusEl.textContent = "No file open";
+    } else {
+      await loadDocumentIntoEditor(data);
+    }
   } catch (err) {
     statusEl.textContent = `Load error: ${err.message}`;
   }
@@ -294,7 +431,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (view && view.state.doc.toString() !== savedContent) {
+  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -307,7 +444,7 @@ const stopBtn = document.getElementById("btn-stop");
 
 const metaModal = createMetadataModal({
   async onSave(updates) {
-    if (!view) return;
+    if (!view || !hasOpenDoc) return;
     const current = view.state.doc.toString();
     const parts = splitFrontmatter(current);
     const nextFm = updateYamlFields(parts.frontmatter, updates);
@@ -320,13 +457,13 @@ const metaModal = createMetadataModal({
 });
 
 metaBtn.addEventListener("click", () => {
-  if (!view) return;
+  if (!view || !hasOpenDoc) return;
   const parts = splitFrontmatter(view.state.doc.toString());
   metaModal.open(parseYamlFields(parts.frontmatter));
 });
 
 async function exportDoc(format) {
-  if (!view) return;
+  if (!view || !hasOpenDoc) return;
   if (view.state.doc.toString() !== savedContent) {
     await saveDocument();
   }
@@ -350,12 +487,13 @@ pdfBtn.addEventListener("click", () => exportDoc("typst"));
 docxBtn.addEventListener("click", () => exportDoc("docx"));
 
 stopBtn.addEventListener("click", async () => {
-  if (view && view.state.doc.toString() !== savedContent) {
+  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
     if (!window.confirm("You have unsaved edits. Stop server anyway?")) return;
   }
   savedContent = view ? view.state.doc.toString() : savedContent;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
   statusEl.textContent = "Server stopped";
+  stoppedOverlay.classList.remove("hidden");
 });
 
 const appearanceModal = createAppearanceModal();
