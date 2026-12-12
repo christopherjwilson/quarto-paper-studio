@@ -2200,3 +2200,14 @@ dialog.qps-dialog::backdrop {
 .cm-editor .cm-line {
   font-family: var(--editor-font-family, var(--font-editor, inherit));
 }
+
+
+/* Center the formatting toolbar buttons */
+#toolbar-center {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 auto;
+}
