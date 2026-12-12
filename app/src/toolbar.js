@@ -54,6 +54,19 @@ function prefixLine(view, prefix) {
   view.focus();
 }
 
+function nextChunkLabel(docText) {
+  const used = new Set();
+  for (const m of docText.matchAll(/#\|\s*label:\s*["']?([a-zA-Z0-9_.:-]+)["']?/g)) {
+    used.add(m[1]);
+  }
+  for (const m of docText.matchAll(/```\{[a-zA-Z0-9_-]+[\s,]+(?:label\s*=\s*)?["']?([a-zA-Z0-9_.:-]+)["']?/g)) {
+    used.add(m[1]);
+  }
+  let n = 1;
+  while (used.has(`chunk-${n}`)) n++;
+  return `chunk-${n}`;
+}
+
 function insertBlock(view, snippet) {
   const { from, to } = view.state.selection.main;
   const needsLeadingNewline = from > 0 && view.state.sliceDoc(from - 1, from) !== "\n";
@@ -149,9 +162,22 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
         insertBlock(view, "$$\ny_i = \\beta_0 + \\beta_1 x_i\n$$");
         break;
       case "chunk": {
-        const lang = window.prompt("Code chunk language (r, python, etc.):", "python");
+        const lang = window.prompt("Code chunk language (r, python, etc.):", "r");
         if (!lang) return;
-        insertBlock(view, `\`\`\`{${lang.trim()}}\n# Code here\n\`\`\``);
+        const cleanLang = lang.trim() || "r";
+        const label = nextChunkLabel(view.state.doc.toString());
+        const header = `\`\`\`{${cleanLang}}\n#| label: ${label}\n`;
+        const snippet = `${header}\n\`\`\``;
+        const { from, to } = view.state.selection.main;
+        const prefix = from > 0 && view.state.sliceDoc(from - 1, from) !== "\n" ? "\n\n" : "\n";
+        const text = `${prefix}${snippet}\n`;
+        const cursorAnchor = from + prefix.length + header.length;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: cursorAnchor },
+          scrollIntoView: true
+        });
+        view.focus();
         break;
       }
       case "image":

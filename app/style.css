@@ -1643,3 +1643,15 @@ body.zen-mode #zen-status-pill:hover {
   color: var(--muted, #57606a);
   padding: 0 0 6px 2px;
 }
+
+
+.cm-rich-chunk-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #1f2328);
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
