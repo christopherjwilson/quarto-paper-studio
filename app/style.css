@@ -2433,3 +2433,30 @@ body.mode-slides #preview-pane {
   height: 100%;
   border: none;
 }
+
+
+/* Unrendered Changes Indicator on Render Buttons */
+#btn-render.is-outdated,
+#qps-slide-render-btn.is-outdated {
+  background: #dc2626 !important;
+  border-color: #b91c1c !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+#btn-render.is-outdated::after,
+#qps-slide-render-btn.is-outdated::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #fef08a;
+  vertical-align: middle;
+}
+
+#btn-render.is-outdated:hover,
+#qps-slide-render-btn.is-outdated:hover {
+  background: #b91c1c !important;
+}

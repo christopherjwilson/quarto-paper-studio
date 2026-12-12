@@ -986,6 +986,23 @@ function updatePreviewIndicators() {
 
   const dirty = isEditorDirty();
   const outdated = dirty || previewState.isOutdated;
+  const needsRender = Boolean(outdated && !previewState.isRendering && !previewState.lastError);
+
+  if (renderBtn) {
+    renderBtn.classList.toggle("is-outdated", needsRender);
+    renderBtn.title = needsRender
+      ? "Unrendered changes — click to Render HTML Preview (Ctrl+Shift+K)"
+      : "Render HTML Preview (Ctrl+Shift+K)";
+  }
+  const slideRenderBtn = document.getElementById("qps-slide-render-btn");
+  if (slideRenderBtn) {
+    slideRenderBtn.disabled = previewState.isRendering;
+    slideRenderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
+    slideRenderBtn.classList.toggle("is-outdated", needsRender);
+    slideRenderBtn.title = needsRender
+      ? "Unrendered slide changes — click to Render (Ctrl+Shift+K)"
+      : "Render slides with Quarto (Ctrl+Shift+K)";
+  }
 
   if (previewBadge) {
     previewBadge.className = "preview-badge";
