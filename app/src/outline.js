@@ -24,7 +24,7 @@ export function parseOutlineHeadings(doc) {
         continue;
       }
 
-      const hMatch = text.match(/^(#{1,3})\s+(.+?)\s*$/);
+      const hMatch = text.match(/^(#{1,5})\s+(.+?)\s*$/);
       if (hMatch) {
         const level = hMatch[1].length;
         // Strip trailing {#sec-... .class} attributes for cleaner sidebar labels

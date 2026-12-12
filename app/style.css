@@ -2211,3 +2211,29 @@ dialog.qps-dialog::backdrop {
   gap: 4px;
   margin: 0 auto;
 }
+
+
+/* Level 4 & 5 Headings (APA inline headings) */
+.cm-heading-4,
+.cm-line:has(.cm-heading-4) {
+  font-size: 1.05em;
+  font-weight: 700;
+}
+
+.cm-heading-5,
+.cm-line:has(.cm-heading-5) {
+  font-size: 1.0em;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.outline-item.level-4 button {
+  padding-left: 34px;
+  font-size: 12px;
+}
+
+.outline-item.level-5 button {
+  padding-left: 44px;
+  font-size: 12px;
+  font-style: italic;
+}

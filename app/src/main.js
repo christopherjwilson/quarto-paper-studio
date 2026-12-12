@@ -1123,12 +1123,185 @@ if (saveBtn) {
   // Render caret options dropdown
   const renderMenuBtn = document.getElementById("btn-render-menu");
   const renderMenu = document.getElementById("render-menu");
+  const renderYamlList = document.getElementById("render-yaml-formats");
+  const renderCustomBtn = document.getElementById("btn-render-custom-format");
+
+  function parseDocumentYamlFormats(docText) {
+    const fmMatch = String(docText || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fmMatch) return [];
+    const lines = fmMatch[1].split(/\r?\n/);
+    const formats = [];
+    let inFormat = false;
+    let formatIndent = 0;
+    let childIndent = null;
+
+    for (const line of lines) {
+      if (!line.trim() || line.trim().startsWith("#")) continue;
+      const indent = line.match(/^(\s*)/)[1].length;
+      if (!inFormat) {
+        const fm = line.match(/^format:\s*(.*)$/);
+        if (fm) {
+          const inline = fm[1].trim();
+          if (inline && !inline.startsWith("#")) {
+            const clean = inline.replace(/^["']|["']$/g, "");
+            if (/^[a-zA-Z0-9_-]+$/.test(clean)) return [clean];
+          }
+          inFormat = true;
+          formatIndent = indent;
+        }
+        continue;
+      }
+      if (indent <= formatIndent) break;
+      const keyMatch = line.match(/^\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+      if (keyMatch) {
+        if (childIndent === null) childIndent = indent;
+        if (indent === childIndent && /^[a-zA-Z0-9_-]+$/.test(keyMatch[1])) {
+          formats.push(keyMatch[1]);
+        }
+      }
+    }
+    return formats;
+  }
+
+  async function ensureExtensionInstalledForFormat(fmt) {
+    try {
+      const checkRes = await fetch(`${API_BASE}/extensions/check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: fmt })
+      });
+      const checkData = await checkRes.json();
+      if (!checkRes.ok || !checkData.missing) return true;
+
+      const { label, repo, targetDir } = checkData.missing;
+      const installOk = await appConfirm({
+        title: "Missing Quarto Extension",
+        message: `The ${label} extension (${repo}) is not installed in:\n${targetDir}\n\nInstall it into this workspace folder now?`,
+        confirmLabel: "Install Extension"
+      });
+      if (!installOk) {
+        statusEl.textContent = `Cancelled: ${repo} not installed`;
+        return false;
+      }
+
+      statusEl.textContent = `Installing ${repo}...`;
+      const instRes = await fetch(`${API_BASE}/extensions/install`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo })
+      });
+      const instData = await instRes.json();
+      if (!instRes.ok || !instData.ok) {
+        throw new Error(instData.error || "Extension installation failed");
+      }
+      statusEl.textContent = `Installed ${repo}`;
+      return true;
+    } catch (err) {
+      statusEl.textContent = `Extension error: ${err.message}`;
+      await appAlert({ title: "Extension Installation Failed", message: err.message });
+      return false;
+    }
+  }
+
+  async function renderTargetFormat(fmt) {
+    renderMenu?.classList.add("hidden");
+    if (!hasOpenDoc || !view) return;
+
+    if (view.state.doc.toString() !== savedContent) {
+      const ok = await saveDocument({ skipAutoRender: true });
+      if (!ok) return;
+    }
+
+    const extReady = await ensureExtensionInstalledForFormat(fmt);
+    if (!extReady) return;
+
+    if (fmt === "html" || fmt === "apaquarto-html") {
+      if (typeof renderDocument === "function") {
+        await renderDocument({ openPreviewIfHidden: true });
+      }
+      return;
+    }
+
+    const label = fmt === "all" ? "all YAML formats" : fmt;
+    statusEl.textContent = `Rendering ${label}...`;
+    try {
+      const res = await fetch(`${API_BASE}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: fmt })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Render failed (${res.status})`);
+      }
+      statusEl.textContent = data.outputFile
+        ? `Created ${data.outputFile}`
+        : `Rendered ${label}`;
+    } catch (err) {
+      statusEl.textContent = `Render error: ${err.message}`;
+      await appAlert({ title: "Quarto Render Failed", message: err.message });
+    }
+  }
+
+  function populateYamlRenderMenu() {
+    if (!renderYamlList) return;
+    renderYamlList.innerHTML = "";
+    const docText = view ? view.state.doc.toString() : "";
+    const formats = parseDocumentYamlFormats(docText);
+
+    if (!formats.length) {
+      const emptyBtn = document.createElement("button");
+      emptyBtn.type = "button";
+      emptyBtn.disabled = true;
+      emptyBtn.textContent = "No format: keys in YAML";
+      renderYamlList.appendChild(emptyBtn);
+      return;
+    }
+
+    for (const fmt of formats) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = `Render ${fmt}`;
+      btn.addEventListener("click", () => renderTargetFormat(fmt));
+      renderYamlList.appendChild(btn);
+    }
+
+    if (formats.length > 1) {
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.textContent = "Render All YAML Formats";
+      allBtn.addEventListener("click", () => renderTargetFormat("all"));
+      renderYamlList.appendChild(allBtn);
+    }
+  }
+
+  renderCustomBtn?.addEventListener("click", async () => {
+    renderMenu?.classList.add("hidden");
+    const docText = view ? view.state.doc.toString() : "";
+    const detected = parseDocumentYamlFormats(docText);
+    const presets = Array.from(new Set([...detected, "apaquarto-typst", "apaquarto-docx", "typst", "pdf", "docx", "revealjs"]));
+    const chosen = await appPrompt({
+      title: "Render Quarto Format",
+      message: "Target Quarto format identifier (--to):",
+      defaultValue: detected[0] || "typst",
+      placeholder: "apaquarto-typst, docx, pdf, revealjs...",
+      confirmLabel: "Render",
+      choices: presets.slice(0, 6)
+    });
+    if (chosen && chosen.trim()) {
+      await renderTargetFormat(chosen.trim());
+    }
+  });
+
   if (renderMenuBtn && renderMenu) {
     renderMenuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const willOpen = renderMenu.classList.contains("hidden");
       closeAllMenus();
-      renderMenu.classList.toggle("hidden", !willOpen);
+      if (willOpen) {
+        populateYamlRenderMenu();
+        renderMenu.classList.remove("hidden");
+      }
     });
   }
 

@@ -10,6 +10,8 @@ const hiddenMark = Decoration.replace({});
 const h1Mark = Decoration.mark({ class: "cm-lp-h1" });
 const h2Mark = Decoration.mark({ class: "cm-lp-h2" });
 const h3Mark = Decoration.mark({ class: "cm-lp-h3" });
+const h4Mark = Decoration.mark({ class: "cm-heading-4" });
+const h5Mark = Decoration.mark({ class: "cm-heading-5" });
 const boldMark = Decoration.mark({ class: "cm-lp-bold" });
 const italicMark = Decoration.mark({ class: "cm-lp-italic" });
 const codeMark = Decoration.mark({ class: "cm-lp-code" });
@@ -66,8 +68,18 @@ function buildDecorations(view) {
         const name = node.name;
         const active = cursorOverlaps(selection, node.from, node.to);
 
-        if (name === "ATXHeading1" || name === "ATXHeading2" || name === "ATXHeading3") {
-          const mark = name === "ATXHeading1" ? h1Mark : name === "ATXHeading2" ? h2Mark : h3Mark;
+        if (
+      name === "ATXHeading1" ||
+      name === "ATXHeading2" ||
+      name === "ATXHeading3" ||
+      name === "ATXHeading4" ||
+      name === "ATXHeading5"
+    ) {
+      const mark =
+        name === "ATXHeading1" ? h1Mark :
+        name === "ATXHeading2" ? h2Mark :
+        name === "ATXHeading3" ? h3Mark :
+        name === "ATXHeading4" ? h4Mark : h5Mark;
           items.push({ from: node.from, to: node.to, deco: mark });
           if (!active) {
             const text = doc.sliceString(node.from, node.to);

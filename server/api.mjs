@@ -53,6 +53,89 @@ function sendJson(res, status, payload, origin) {
   res.end(JSON.stringify(payload));
 }
 
+const KNOWN_EXTENSION_FORMATS = {
+  "apaquarto-typst": { extDir: "wjschne/apaquarto", repo: "wjschne/apaquarto", label: "APA 7th (apaquarto)" },
+  "apaquarto-docx": { extDir: "wjschne/apaquarto", repo: "wjschne/apaquarto", label: "APA 7th (apaquarto)" },
+  "apaquarto-html": { extDir: "wjschne/apaquarto", repo: "wjschne/apaquarto", label: "APA 7th (apaquarto)" },
+  "apaquarto-pdf": { extDir: "wjschne/apaquarto", repo: "wjschne/apaquarto", label: "APA 7th (apaquarto)" }
+};
+
+async function findExtensionStatus(projectDir, formatName) {
+  const spec = KNOWN_EXTENSION_FORMATS[formatName];
+  if (!spec || !projectDir) {
+    return { required: false, installed: true };
+  }
+  const localExt = path.join(projectDir, "_extensions", ...spec.extDir.split("/"), "_extension.yml");
+  const installed = await fs.access(localExt).then(() => true).catch(() => false);
+  return {
+    required: true,
+    installed,
+    format: formatName,
+    repo: spec.repo,
+    label: spec.label,
+    targetDir: projectDir
+  };
+}
+
+async function ensureReferencedBibFilesExist(qmdPath, rawQmd) {
+  const bibPaths = extractBibliographyPaths(rawQmd);
+  const docDir = path.dirname(qmdPath);
+  for (const rel of bibPaths) {
+    const full = path.resolve(docDir, rel);
+    const exists = await fs.access(full).then(() => true).catch(() => false);
+    if (!exists) {
+      await fs.mkdir(path.dirname(full), { recursive: true });
+      await fs.writeFile(full, "% Bibliography file created automatically for Quarto\n", "utf8");
+    }
+  }
+}
+
+function extractYamlFormatKeys(qmdContent) {
+  const fmMatch = String(qmdContent || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!fmMatch) return [];
+  const lines = fmMatch[1].split(/\r?\n/);
+  const formats = [];
+  let inFormatBlock = false;
+  let baseIndent = 0;
+
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const indent = line.match(/^(\s*)/)[1].length;
+
+    if (!inFormatBlock) {
+      const topMatch = line.match(/^format:\s*(.*)$/);
+      if (topMatch) {
+        const inlineVal = topMatch[1].trim();
+        if (inlineVal && !inlineVal.startsWith("#")) {
+          const clean = inlineVal.replace(/^["']|["']$/g, "");
+          if (/^[a-zA-Z0-9_-]+$/.test(clean)) return [clean];
+        }
+        inFormatBlock = true;
+        baseIndent = indent;
+      }
+      continue;
+    }
+
+    if (indent <= baseIndent) {
+      break;
+    }
+
+    // First nested indentation level under format:
+    const keyMatch = line.match(/^\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (keyMatch) {
+      const candidate = keyMatch[1];
+      // Only treat keys at the shallowest child indent as format names
+      if (formats.length === 0) {
+        baseIndent = indent - 1;
+      }
+      if (indent === baseIndent + 1 && /^[a-zA-Z0-9_-]+$/.test(candidate)) {
+        formats.push(candidate);
+      }
+    }
+  }
+  return formats;
+}
+
 function extractBibliographyPaths(qmdContent) {
   const fmMatch = qmdContent.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!fmMatch) return [];
@@ -839,9 +922,12 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         renderInFlight = true;
         lastRenderError = null;
         try {
+          const rawQmd = await fs.readFile(qmdPath, "utf8");
+          const yamlFormats = extractYamlFormatKeys(rawQmd);
+          const htmlTarget = yamlFormats.includes("apaquarto-html") ? "apaquarto-html" : "html";
           await execFileRenderAsync(
             "quarto",
-            ["render", path.basename(qmdPath), "--to", "html"],
+            ["render", path.basename(qmdPath), "--to", htmlTarget],
             { cwd: projectDir, maxBuffer: 20 * 1024 * 1024 }
           );
           if (typeof state?.setLastRenderCompleteAt === "function") {
@@ -858,20 +944,73 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         return;
       }
 
-      if (req.method === "POST" && reqUrl.pathname === "/export") {
+      if (req.method === "POST" && reqUrl.pathname === "/extensions/check") {
         const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
-        const format = body.format;
-        if (format !== "pdf" && format !== "typst" && format !== "docx") {
-          sendJson(res, 400, { error: "Format must be 'pdf', 'typst', or 'docx'" }, origin);
+        const rawQmd = qmdPath ? await fs.readFile(qmdPath, "utf8").catch(() => "") : "";
+        const formats = body.format && body.format !== "all"
+          ? [String(body.format).trim()]
+          : extractYamlFormatKeys(rawQmd);
+        for (const fmt of formats) {
+          const st = await findExtensionStatus(projectDir, fmt);
+          if (st.required && !st.installed) {
+            sendJson(res, 200, { ok: true, missing: st }, origin);
+            return;
+          }
+        }
+        sendJson(res, 200, { ok: true, missing: null }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/extensions/install") {
+        const { projectDir } = getActiveDoc();
+        if (!projectDir) {
+          sendJson(res, 400, { error: "No active workspace folder" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const repo = String(body.repo || "").trim();
+        if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repo)) {
+          sendJson(res, 400, { error: "Invalid Quarto extension repository" }, origin);
           return;
         }
         const { stdout, stderr } = await execFileAsync(
           "quarto",
-          ["render", qmdPath, "--to", format, ...(format === "typst" && /@sec-[a-zA-Z0-9_-]+/.test(await fs.readFile(qmdPath, "utf8")) ? ["-M", "number-sections:true"] : [])],
-          { cwd: projectDir }
+          ["add", repo, "--no-prompt"],
+          { cwd: projectDir, maxBuffer: 20 * 1024 * 1024 }
         );
-        sendJson(res, 200, { ok: true, format, output: stdout || stderr }, origin);
+        sendJson(res, 200, { ok: true, repo, output: `${stdout || ""}\n${stderr || ""}`.trim() }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/export") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath || !projectDir) {
+          sendJson(res, 400, { error: "No active document open" }, origin);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const format = String(body.format || "").trim();
+        if (!format || (format !== "all" && !/^[a-zA-Z0-9_-]+$/.test(format))) {
+          sendJson(res, 400, { error: "Invalid Quarto output format identifier" }, origin);
+          return;
+        }
+        const rawQmd = await fs.readFile(qmdPath, "utf8");
+        const args = ["render", path.basename(qmdPath)];
+        if (format !== "all") {
+          args.push("--to", format);
+        }
+        if ((format === "typst" || format === "pdf") && /@sec-[a-zA-Z0-9_-]+/.test(rawQmd)) {
+          args.push("-M", "number-sections:true");
+        }
+        const { stdout, stderr } = await execFileAsync("quarto", args, {
+          cwd: projectDir,
+          maxBuffer: 20 * 1024 * 1024
+        });
+        const combined = `${stdout || ""}\n${stderr || ""}`;
+        const outMatch = combined.match(/Output created:\s*(.+)/);
+        const outputFile = outMatch ? outMatch[1].trim() : null;
+        sendJson(res, 200, { ok: true, format, outputFile, output: combined.trim() }, origin);
         return;
       }
 
