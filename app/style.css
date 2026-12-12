@@ -924,3 +924,135 @@ body {
 #welcome-screen {
   inset: 0 !important;
 }
+
+/* Rich Inline & Block Widgets */
+.cm-rich-cite {
+  color: var(--accent, #0969da);
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.cm-rich-cite:hover {
+  background: var(--cite-bg, #eef4ff);
+}
+
+.cm-rich-math-inline {
+  cursor: pointer;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.cm-rich-math-inline:hover {
+  background: var(--math-bg, #effaf1);
+}
+
+.cm-rich-math-block {
+  margin: 10px 0;
+  padding: 8px 12px;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.cm-rich-math-block:hover {
+  background: var(--surface, #f6f8fa);
+}
+
+.cm-rich-chunk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+  padding: 7px 12px;
+  background: var(--surface, #f6f8fa);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cm-rich-chunk:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.cm-rich-chunk-badge {
+  font-weight: 600;
+  color: var(--text, #1f2328);
+}
+
+.cm-rich-chunk-meta {
+  color: var(--muted, #57606a);
+}
+
+.cm-rich-table-wrap {
+  margin: 10px 0;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.cm-rich-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.cm-rich-table th,
+.cm-rich-table td {
+  border: 1px solid var(--border, #d0d7de);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.cm-rich-table th {
+  background: var(--surface, #f6f8fa);
+  font-weight: 600;
+}
+
+/* Labeled Math Blocks & Callouts/Divs */
+.cm-rich-math-block {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cm-rich-math-label {
+  position: absolute;
+  right: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted, #57606a);
+}
+
+.cm-rich-callout {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d0d7de);
+  border-left: 4px solid var(--accent, #0969da);
+  background: var(--surface, #f6f8fa);
+  cursor: pointer;
+}
+
+.cm-rich-callout-tip { border-left-color: #1a7f37; }
+.cm-rich-callout-warning { border-left-color: #9a6700; }
+.cm-rich-callout-important,
+.cm-rich-callout-caution { border-left-color: #cf222e; }
+.cm-rich-callout-generic { border-left-color: var(--muted, #57606a); }
+
+.cm-rich-callout-title {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  color: var(--text, #1f2328);
+}
+
+.cm-rich-callout-body {
+  white-space: pre-wrap;
+  line-height: 1.5;
+  color: var(--text, #1f2328);
+}

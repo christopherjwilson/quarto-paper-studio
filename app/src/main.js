@@ -1,6 +1,7 @@
 // app/src/main.js
 import { EditorView } from "@codemirror/view";
 import { createQuartoEditor } from "./editor.js";
+import { setBibEntriesEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
@@ -49,6 +50,7 @@ async function refreshBibEntries() {
     if (res.ok) {
       const data = await res.json();
       bibEntries = data.entries || [];
+    if (view) view.dispatch({ effects: setBibEntriesEffect.of(bibEntries) });
     }
   } catch {
     // Ignore if no bibliography is configured
