@@ -2309,8 +2309,7 @@ dialog.qps-dialog::backdrop {
 body.mode-slides .slide-only-tool {
   display: inline-flex !important;
 }
-body.mode-slides .paper-only-tool,
-body.mode-slides #btn-meta {
+body.mode-slides .paper-only-tool {
   display: none !important;
 }
 
