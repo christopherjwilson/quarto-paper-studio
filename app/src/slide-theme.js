@@ -215,6 +215,9 @@ export function createSlideTheme(ctx) {
       `@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@600;700&display=swap');`,
       ...colorRules,
       `.reveal .backgrounds .slide-background-content { filter: blur(${s.bgBlur || 0}px) brightness(${s.bgBrightness || 100}%) !important; ${Number(s.bgBlur) > 0 ? "transform: scale(1.04);" : ""} }`,
+      `.reveal .slides section .mermaid svg { max-width: 100%; height: auto; overflow: visible !important; }`,
+      `.reveal .slides section .mermaid .node foreignObject { overflow: visible !important; }`,
+      `.reveal .slides section .mermaid .nodeLabel { padding: 2px 6px; }`,
       `/* STUDIO_CUSTOM_CSS_START */`,
       s.customCss || "",
       `/* STUDIO_CUSTOM_CSS_END */`

@@ -15,7 +15,9 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "mermaid": "^12.4.1",
+    "mermaid-layout-circular": "^0.10.2"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

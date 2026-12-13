@@ -21,6 +21,28 @@ export function createSlideMermaid(ctx) {
     await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
   };
 
+  const applyViewportToContainer = (container, blockText) => {
+    if (!container || !blockText) return;
+    const st = parseMermaidBlock(blockText);
+    const scale = (Number(st.scalePct) || 100) / 100;
+    container.style.width = st.viewportWidth && st.viewportWidth !== "auto" ? st.viewportWidth : "100%";
+    if (st.viewportHeight && st.viewportHeight !== "auto") {
+      container.style.maxHeight = st.viewportHeight;
+      container.style.overflowY = "auto";
+      container.style.overflowX = "auto";
+    } else {
+      container.style.maxHeight = "";
+      container.style.overflow = "visible";
+    }
+    container.style.textAlign = st.align || "center";
+    container.style.margin = st.align === "left" ? "0 auto 0 0" : st.align === "right" ? "0 0 0 auto" : "0 auto";
+    const svg = container.querySelector("svg") || (container.tagName?.toLowerCase() === "svg" ? container : null);
+    if (svg) {
+      svg.style.zoom = String(scale);
+      svg.style.overflow = "visible";
+    }
+  };
+
   const stepDiagramScale = async (slideIdx, mermaidIdx, deltaPct) => {
     const qmd = ctx.getQmd();
     const parsed = ctx.splitSlides(qmd);
@@ -31,7 +53,35 @@ export function createSlideMermaid(ctx) {
       (full) => {
         if (counter++ !== mermaidIdx) return full;
         const st = parseMermaidBlock(full);
-        st.scalePct = Math.min(260, Math.max(60, (Number(st.scalePct) || 100) + deltaPct));
+        st.scalePct = Math.min(260, Math.max(50, (Number(st.scalePct) || 100) + deltaPct));
+        return serializeMermaidState(st);
+      }
+    );
+    await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
+  };
+
+  const cycleDiagramViewport = async (slideIdx, mermaidIdx) => {
+    const presets = [
+      { viewportWidth: "auto", viewportHeight: "auto" },
+      { viewportWidth: "100%", viewportHeight: "520px" },
+      { viewportWidth: "85%", viewportHeight: "420px" },
+      { viewportWidth: "65%", viewportHeight: "340px" }
+    ];
+    const qmd = ctx.getQmd();
+    const parsed = ctx.splitSlides(qmd);
+    if (!parsed.slides[slideIdx]) return;
+    let counter = 0;
+    parsed.slides[slideIdx] = parsed.slides[slideIdx].replace(
+      /```\{mermaid[^\}]*\}[\s\S]*?```/g,
+      (full) => {
+        if (counter++ !== mermaidIdx) return full;
+        const st = parseMermaidBlock(full);
+        const curIdx = presets.findIndex(
+          (p) => p.viewportWidth === (st.viewportWidth || "auto") && p.viewportHeight === (st.viewportHeight || "auto")
+        );
+        const next = presets[(curIdx + 1) % presets.length];
+        st.viewportWidth = next.viewportWidth;
+        st.viewportHeight = next.viewportHeight;
         return serializeMermaidState(st);
       }
     );
@@ -71,6 +121,7 @@ export function createSlideMermaid(ctx) {
     bar.innerHTML = `
       <button type="button" id="qps-mermaid-zoom-out" title="Shrink (-20%)" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:700;">−</button>
       <button type="button" id="qps-mermaid-zoom-in" title="Enlarge (+20%)" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:700;">+</button>
+      <button type="button" id="qps-mermaid-vp" title="Cycle Viewport Bounds (Auto / 520px / 420px / 340px)" style="background:#2e2e38;color:#93c5fd;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:600;">Viewport</button>
       <button type="button" id="qps-mermaid-edit" style="background:#2563eb;color:#fff;border:none;border-radius:5px;padding:4px 10px;cursor:pointer;font-weight:600;">Edit Diagram</button>
       <button type="button" id="qps-mermaid-del" style="background:#dc2626;color:#fff;border:none;border-radius:5px;padding:4px 10px;cursor:pointer;font-weight:600;">Delete</button>
     `;
@@ -88,6 +139,7 @@ export function createSlideMermaid(ctx) {
 
     document.getElementById("qps-mermaid-zoom-out").onclick = (e) => { e.stopPropagation(); stepDiagramScale(slideIdx, mermaidIdx, -20); };
     document.getElementById("qps-mermaid-zoom-in").onclick = (e) => { e.stopPropagation(); stepDiagramScale(slideIdx, mermaidIdx, 20); };
+    document.getElementById("qps-mermaid-vp").onclick = (e) => { e.stopPropagation(); cycleDiagramViewport(slideIdx, mermaidIdx); };
     document.getElementById("qps-mermaid-edit").onclick = (e) => { e.stopPropagation(); openEditor(slideIdx, mermaidIdx); };
     document.getElementById("qps-mermaid-del").onclick = (e) => { e.stopPropagation(); deleteDiagram(slideIdx, mermaidIdx); };
   };
@@ -101,7 +153,9 @@ export function createSlideMermaid(ctx) {
       sec.querySelectorAll('svg[id^="mermaid-"], svg.flowchart, pre.mermaid, div.mermaid')
     ).filter((el) => !el.closest(".cell") && !el.parentElement.closest('svg[id^="mermaid-"], svg.flowchart, pre.mermaid, div.mermaid'));
 
+    const slideBlocks = (ctx.splitSlides(ctx.getQmd()).slides[slideIdx] || "").match(/```\{mermaid[^\}]*\}[\s\S]*?```/g) || [];
     [...cellMatches, ...inlineMatches].forEach((container, mIdx) => {
+      if (slideBlocks[mIdx]) applyViewportToContainer(container, slideBlocks[mIdx]);
       if (container.dataset.qpsMermaidBound) return;
       container.dataset.qpsMermaidBound = "1";
       container.style.cursor = "pointer";

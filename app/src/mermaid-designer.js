@@ -43,6 +43,9 @@ export function parseMermaidBlock(blockText) {
     theme: "neutral",
     direction: "LR",
     scalePct: 100,
+    viewportWidth: "auto",
+    viewportHeight: "auto",
+    align: "center",
     nodes: [],
     edges: [],
     rawFallback: false,
@@ -78,6 +81,21 @@ export function parseMermaidBlock(blockText) {
     const scaleMatch = line.match(/^%%\|\s*scale:\s*(\d+)\s*$/);
     if (scaleMatch) {
       state.scalePct = parseInt(scaleMatch[1], 10) || 100;
+      continue;
+    }
+    const widthMatch = line.match(/^%%\|\s*width:\s*([0-9.]+%|auto)\s*$/i);
+    if (widthMatch) {
+      state.viewportWidth = widthMatch[1];
+      continue;
+    }
+    const heightMatch = line.match(/^%%\|\s*max-height:\s*([0-9.]+px|auto)\s*$/i);
+    if (heightMatch) {
+      state.viewportHeight = heightMatch[1];
+      continue;
+    }
+    const alignMatch = line.match(/^%%\|\s*align:\s*(left|center|right)\s*$/i);
+    if (alignMatch) {
+      state.align = alignMatch[1].toLowerCase();
       continue;
     }
     if (line.startsWith("%%")) {
@@ -157,13 +175,23 @@ const formatNodeSyntax = (n) => {
 
 export function serializeMermaidState(state) {
   const pct = Number(state.scalePct) || 100;
-  const scaleHeader = pct !== 100 ? `%%| scale: ${pct}\n` : "";
+  const vw = state.viewportWidth && state.viewportWidth !== "auto" ? state.viewportWidth : "";
+  const vh = state.viewportHeight && state.viewportHeight !== "auto" ? state.viewportHeight : "";
+  const al = state.align && state.align !== "center" ? state.align : "";
+  const headers = [];
+  if (pct !== 100) headers.push(`%%| scale: ${pct}`);
+  if (vw) headers.push(`%%| width: ${vw}`);
+  if (vh) headers.push(`%%| max-height: ${vh}`);
+  if (al) headers.push(`%%| align: ${al}`);
+  const headerBlock = headers.length ? `${headers.join("\n")}\n` : "";
+
   if (state.rawFallback) {
-    const cleanedRaw = state.rawCode.replace(/^%%\|\s*scale:\s*\d+\s*\r?\n?/m, "").trim();
-    return "```{mermaid}\n" + scaleHeader + cleanedRaw + "\n```";
+    const cleanedRaw = state.rawCode
+      .replace(/^%%\|\s*(?:scale|width|max-height|align):.*\r?\n?/gm, "")
+      .trim();
+    return "```{mermaid}\n" + headerBlock + cleanedRaw + "\n```";
   }
-  const out = [];
-  if (pct !== 100) out.push(`%%| scale: ${pct}`);
+  const out = [...headers];
   if (state.theme && state.theme !== "neutral") out.push(`%%{init: {'theme': '${state.theme}'}}%%`);
   out.push(`flowchart ${state.direction || "LR"}`);
   for (const n of state.nodes) out.push(`  ${formatNodeSyntax(n)}`);
@@ -242,11 +270,11 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
     const innerCode = fenced
       .replace(/^```\{mermaid[^\}]*\}\r?\n?/, "")
       .replace(/\r?\n?```\s*$/, "")
-      .replace(/^%%\|\s*scale:\s*\d+\s*\r?\n?/m, "");
+      .replace(/^%%\|\s*(?:scale|width|max-height|align):.*\r?\n?/gm, "");
     try {
       const m = await ensureMermaidLib();
       const { svg } = await m.render("mprev_" + Date.now(), innerCode);
-      previewBox.innerHTML = svg;
+      previewBox.innerHTML = `<div id="mprev-viewport" style="width:${state.viewportWidth || "auto"};max-height:${state.viewportHeight || "none"};overflow:auto;text-align:${state.align || "center"};margin:${state.align === "left" ? "0 auto 0 0" : state.align === "right" ? "0 0 0 auto" : "0 auto"};">${svg}</div>`;
       const svgEl = previewBox.querySelector("svg");
       if (svgEl) svgEl.style.zoom = String((Number(state.scalePct) || 100) / 100);
     } catch (err) {
@@ -299,14 +327,42 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
           <option value="base" ${state.theme === "base" ? "selected" : ""}>Base</option>
         </select>
       </label>
-      <label style="display:inline-flex;align-items:center;gap:6px;">Size:
-        <input id="m-scale" type="range" min="60" max="260" step="10" value="${state.scalePct}" style="width:95px;cursor:pointer;">
+      <label style="display:inline-flex;align-items:center;gap:6px;">Scale:
+        <input id="m-scale" type="range" min="50" max="260" step="10" value="${state.scalePct}" style="width:90px;cursor:pointer;">
         <span id="m-scale-val" style="font-family:monospace;min-width:38px;color:#93c5fd;">${state.scalePct}%</span>
+      </label>
+      <label>Viewport Width:
+        <select id="m-vw" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:4px;padding:3px 6px;margin-left:4px;">
+          <option value="auto" ${state.viewportWidth === "auto" ? "selected" : ""}>Auto</option>
+          <option value="50%" ${state.viewportWidth === "50%" ? "selected" : ""}>50% (Half Slide)</option>
+          <option value="70%" ${state.viewportWidth === "70%" ? "selected" : ""}>70%</option>
+          <option value="85%" ${state.viewportWidth === "85%" ? "selected" : ""}>85%</option>
+          <option value="100%" ${state.viewportWidth === "100%" ? "selected" : ""}>100% (Full Width)</option>
+        </select>
+      </label>
+      <label>Max Height:
+        <select id="m-vh" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:4px;padding:3px 6px;margin-left:4px;">
+          <option value="auto" ${state.viewportHeight === "auto" ? "selected" : ""}>Auto (Unbounded)</option>
+          <option value="320px" ${state.viewportHeight === "320px" ? "selected" : ""}>320px (Compact)</option>
+          <option value="440px" ${state.viewportHeight === "440px" ? "selected" : ""}>440px (Medium)</option>
+          <option value="540px" ${state.viewportHeight === "540px" ? "selected" : ""}>540px (Tall Slide)</option>
+          <option value="680px" ${state.viewportHeight === "680px" ? "selected" : ""}>680px (Full)</option>
+        </select>
+      </label>
+      <label>Align:
+        <select id="m-align" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:4px;padding:3px 6px;margin-left:4px;">
+          <option value="center" ${state.align === "center" ? "selected" : ""}>Center</option>
+          <option value="left" ${state.align === "left" ? "selected" : ""}>Left</option>
+          <option value="right" ${state.align === "right" ? "selected" : ""}>Right</option>
+        </select>
       </label>
     `;
     leftPane.appendChild(metaRow);
     metaRow.querySelector("#m-dir").onchange = (e) => { state.direction = e.target.value; renderLivePreview(); };
     metaRow.querySelector("#m-theme").onchange = (e) => { state.theme = e.target.value; renderLivePreview(); };
+    metaRow.querySelector("#m-vw").onchange = (e) => { state.viewportWidth = e.target.value; renderLivePreview(); };
+    metaRow.querySelector("#m-vh").onchange = (e) => { state.viewportHeight = e.target.value; renderLivePreview(); };
+    metaRow.querySelector("#m-align").onchange = (e) => { state.align = e.target.value; renderLivePreview(); };
     const scaleInput = metaRow.querySelector("#m-scale");
     const scaleLabel = metaRow.querySelector("#m-scale-val");
     scaleInput.oninput = (e) => {
