@@ -63,7 +63,7 @@ export function createSlideImageController(ctx) {
     if (nextSlide !== slides[slideIdx]) {
       slides[slideIdx] = nextSlide;
       hideGizmo();
-      await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+      await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
       return true;
     }
     return false;

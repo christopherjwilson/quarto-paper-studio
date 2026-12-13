@@ -143,11 +143,13 @@ export function createSlideEditorController({
 
   const saveQmd = async (nextQmd, opts = {}) => {
     captureSlideRestore(opts);
-    document.getElementById("btn-render")?.classList.add("is-outdated");
-    await applyQmdUpdate(nextQmd, { autoRender: false });
+    if (!opts.autoRender) {
+      document.getElementById("btn-render")?.classList.add("is-outdated");
+    }
+    await applyQmdUpdate(nextQmd, { autoRender: Boolean(opts.autoRender) });
   };
 
-  const insertIntoCurrentSlide = async (snippet) => {
+  const insertIntoCurrentSlide = async (snippet, opts = { autoRender: true }) => {
     const qmd = getQmd();
     const { frontmatter, slides } = splitSlides(qmd);
     const contentIdx = getActiveContentSlideIndex(slides);
@@ -159,7 +161,7 @@ export function createSlideEditorController({
       return;
     }
     slides[contentIdx] = slides[contentIdx].trimEnd() + `\n\n${snippet}`;
-    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, opts);
   };
 
   const sharedCtx = {
@@ -281,7 +283,7 @@ export function createSlideEditorController({
   const addSlideOfType = async (type) => {
     const { frontmatter, slides } = splitSlides(getQmd());
     slides.push(SLIDE_TEMPLATES[type] || SLIDE_TEMPLATES.bullets);
-    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { jumpToLast: true });
+    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { jumpToLast: true, autoRender: true });
   };
 
   const deleteCurrentSlide = async () => {
@@ -305,7 +307,7 @@ export function createSlideEditorController({
     const deck = getDeck();
     const curH = deck && typeof deck.getIndices === "function" ? deck.getIndices().h : contentIdx;
     slides.splice(contentIdx, 1);
-    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { h: Math.max(0, curH - 1), v: 0 });
+    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { h: Math.max(0, curH - 1), v: 0, autoRender: true });
   };
 
   const deleteSelectedBlock = async () => {
@@ -339,7 +341,7 @@ export function createSlideEditorController({
       return;
     }
     selectedItem = null;
-    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
   };
 
   const toggleFragmentOnSelection = async () => {

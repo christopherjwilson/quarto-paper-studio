@@ -18,7 +18,7 @@ export function createSlideMermaid(ctx) {
       .replace(/```\{mermaid[^\}]*\}[\s\S]*?```\n?/g, (full) => (counter++ === mermaidIdx ? "" : full))
       .trim();
     hideOverlayBar();
-    await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
+    await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`, { autoRender: true });
   };
 
   const applyViewportToContainer = async (container, blockText, slideIdx = 0, mIdx = 0) => {
