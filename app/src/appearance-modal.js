@@ -14,6 +14,7 @@ const DEFAULTS = {
   fontFamily: 'Georgia, "Times New Roman", serif',
   customFont: "",
   fontSize: 16,
+  uiScale: 1,
   lineHeight: 1.65,
   maxWidth: 760,
   bgColor: "#ffffff",
@@ -59,6 +60,8 @@ export function applyAppearance(prefs) {
 
   root.setProperty("--editor-font", family);
   root.setProperty("--editor-size", `${prefs.fontSize}px`);
+  const clampedUiScale = Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
+  root.setProperty("--ui-scale", String(clampedUiScale));
   root.setProperty("--editor-line-height", String(prefs.lineHeight));
   root.setProperty("--editor-width", `${prefs.maxWidth}px`);
   root.setProperty("--editor-bg", prefs.bgColor);
@@ -120,8 +123,13 @@ export function createAppearanceModal() {
         </label>
 
         <label>
-          Font Size: <span id="val-fontSize"></span>px
+          Editor Font Size: <span id="val-fontSize"></span>px
           <input type="range" name="fontSize" min="12" max="32" step="1" />
+        </label>
+
+        <label>
+          UI Scale: <span id="val-uiScale"></span>%
+          <input type="range" name="uiScale" min="0.85" max="1.30" step="0.05" />
         </label>
 
         <label>
@@ -155,19 +163,23 @@ export function createAppearanceModal() {
 
   const form = backdrop.querySelector("#appearance-form");
   const valSize = backdrop.querySelector("#val-fontSize");
+  const valUiScale = backdrop.querySelector("#val-uiScale");
   const valLH = backdrop.querySelector("#val-lineHeight");
   const valWidth = backdrop.querySelector("#val-maxWidth");
 
   function syncForm() {
     form.elements["fontFamily"].value = prefs.fontFamily;
     form.elements["customFont"].value = prefs.customFont;
+    const scale = Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
     form.elements["fontSize"].value = prefs.fontSize;
+    form.elements["uiScale"].value = scale;
     form.elements["lineHeight"].value = prefs.lineHeight;
     form.elements["maxWidth"].value = prefs.maxWidth;
     form.elements["bgColor"].value = prefs.bgColor;
     form.elements["textColor"].value = prefs.textColor;
 
     valSize.textContent = prefs.fontSize;
+    valUiScale.textContent = Math.round(scale * 100);
     valLH.textContent = Number(prefs.lineHeight).toFixed(2);
     valWidth.textContent = prefs.maxWidth;
   }
@@ -177,12 +189,14 @@ export function createAppearanceModal() {
       fontFamily: form.elements["fontFamily"].value,
       customFont: form.elements["customFont"].value,
       fontSize: Number(form.elements["fontSize"].value),
+      uiScale: Math.round(Number(form.elements["uiScale"].value) * 100) / 100,
       lineHeight: Number(form.elements["lineHeight"].value),
       maxWidth: Number(form.elements["maxWidth"].value),
       bgColor: form.elements["bgColor"].value,
       textColor: form.elements["textColor"].value
     };
     valSize.textContent = prefs.fontSize;
+    valUiScale.textContent = Math.round(prefs.uiScale * 100);
     valLH.textContent = prefs.lineHeight.toFixed(2);
     valWidth.textContent = prefs.maxWidth;
     applyAppearance(prefs);
@@ -240,6 +254,25 @@ export function createAppearanceModal() {
     },
     resetFontSize() {
       return setFontSize(DEFAULTS.fontSize);
+    },
+    getUiScale() {
+      return Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
+    },
+    stepUiScale(delta) {
+      const current = Number(prefs.uiScale) || DEFAULTS.uiScale;
+      const next = Math.max(0.85, Math.min(1.3, Math.round((current + delta) * 100) / 100));
+      prefs = { ...prefs, uiScale: next };
+      applyAppearance(prefs);
+      saveAppearance(prefs);
+      syncForm();
+      return next;
+    },
+    resetUiScale() {
+      prefs = { ...prefs, uiScale: DEFAULTS.uiScale };
+      applyAppearance(prefs);
+      saveAppearance(prefs);
+      syncForm();
+      return DEFAULTS.uiScale;
     }
   };
 }

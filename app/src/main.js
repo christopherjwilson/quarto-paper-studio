@@ -1564,11 +1564,27 @@ if (saveBtn) {
     });
   }
 
-  // Editor Zoom synced with appearanceModal
+  // Track dynamic header height so wrapped toolbars never overlap popovers
+  const appHeaderEl = document.getElementById("app-header");
+  function syncHeaderHeight() {
+    if (!appHeaderEl) return;
+    const h = Math.round(appHeaderEl.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty("--header-h", `${h}px`);
+  }
+  syncHeaderHeight();
+  if (appHeaderEl && typeof ResizeObserver === "function") {
+    new ResizeObserver(syncHeaderHeight).observe(appHeaderEl);
+  }
+
+  // Editor Zoom & UI Scale synced with appearanceModal
   const zoomValEl = document.getElementById("view-zoom-val");
+  const uiZoomValEl = document.getElementById("view-ui-zoom-val");
   function syncZoomLabel() {
     if (zoomValEl && typeof appearanceModal?.getFontSize === "function") {
       zoomValEl.textContent = `${appearanceModal.getFontSize()}px`;
+    }
+    if (uiZoomValEl && typeof appearanceModal?.getUiScale === "function") {
+      uiZoomValEl.textContent = `${Math.round(appearanceModal.getUiScale() * 100)}%`;
     }
   }
   function stepZoom(delta) {
@@ -1583,6 +1599,20 @@ if (saveBtn) {
     syncZoomLabel();
     if (view) requestAnimationFrame(() => view.requestMeasure());
   }
+  function stepUiZoom(delta) {
+    if (typeof appearanceModal?.stepUiScale !== "function") return;
+    appearanceModal.stepUiScale(delta);
+    syncZoomLabel();
+    syncHeaderHeight();
+    if (view) requestAnimationFrame(() => view.requestMeasure());
+  }
+  function resetUiZoom() {
+    if (typeof appearanceModal?.resetUiScale !== "function") return;
+    appearanceModal.resetUiScale();
+    syncZoomLabel();
+    syncHeaderHeight();
+    if (view) requestAnimationFrame(() => view.requestMeasure());
+  }
   syncZoomLabel();
 
   document.getElementById("btn-zoom-in")?.addEventListener("click", () => {
@@ -1595,7 +1625,34 @@ if (saveBtn) {
     resetZoom();
     closeAllMenus();
   });
+  document.getElementById("btn-ui-zoom-in")?.addEventListener("click", () => {
+    stepUiZoom(0.05);
+  });
+  document.getElementById("btn-ui-zoom-out")?.addEventListener("click", () => {
+    stepUiZoom(-0.05);
+  });
+  document.getElementById("btn-ui-zoom-reset")?.addEventListener("click", () => {
+    resetUiZoom();
+    closeAllMenus();
+  });
   document.getElementById("btn-view-menu")?.addEventListener("click", syncZoomLabel);
+
+  window.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return;
+    if (e.key === "=" || e.key === "+") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      stepUiZoom(0.05);
+    } else if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      stepUiZoom(-0.05);
+    } else if (e.key === "0" || e.key === ")") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      resetUiZoom();
+    }
+  }, true);
 
   // Zen Mode & minimal floating save-status indicator
   const zenMenuBtn = document.getElementById("btn-zen-mode");

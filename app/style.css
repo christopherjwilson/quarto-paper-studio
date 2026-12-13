@@ -2662,3 +2662,177 @@ body.mode-slides #preview-pane {
   color: var(--muted, #64748b);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+
+/* ==========================================================================
+   UI Chrome Scaling (--ui-scale) & Centered Slide Editor Bottom Bar
+   ========================================================================== */
+:root {
+  --ui-scale: 1;
+  --header-h: 74px;
+}
+
+#menubar {
+  min-height: calc(34px * var(--ui-scale, 1));
+  height: auto;
+  padding: calc(3px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+.menubar-left,
+.menubar-right {
+  gap: calc(6px * var(--ui-scale, 1));
+  flex-shrink: 0;
+}
+
+.menubar-center {
+  gap: calc(10px * var(--ui-scale, 1));
+  min-width: 0;
+  max-width: 48vw;
+  font-size: calc(13px * var(--ui-scale, 1));
+}
+
+#doc-title {
+  font-size: calc(13px * var(--ui-scale, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.menu-trigger,
+#menubar .toolbar-btn,
+#menubar #btn-save {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(3px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));
+}
+
+#status-text,
+.preview-badge {
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+
+.mode-seg-btn {
+  font-size: calc(11px * var(--ui-scale, 1));
+  padding: calc(3px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));
+}
+
+.dropdown-menu {
+  min-width: calc(210px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+}
+
+.dropdown-menu.menu-wide {
+  min-width: calc(255px * var(--ui-scale, 1));
+}
+
+.dropdown-menu button,
+.dropdown-menu .menu-item {
+  font-size: calc(13px * var(--ui-scale, 1)) !important;
+  padding: calc(7px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)) !important;
+  gap: calc(16px * var(--ui-scale, 1));
+}
+
+.dropdown-menu .menu-item kbd,
+.dropdown-menu kbd {
+  font-size: calc(11px * var(--ui-scale, 1)) !important;
+}
+
+#format-bar {
+  min-height: calc(38px * var(--ui-scale, 1));
+  padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+#format-bar button {
+  font-size: calc(12px * var(--ui-scale, 1));
+  padding: calc(3px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
+}
+
+#toolbar-center {
+  gap: calc(4px * var(--ui-scale, 1));
+}
+
+#outline-sidebar {
+  width: calc(var(--sidebar-w, 240px) * var(--ui-scale, 1));
+}
+
+.sidebar-tab,
+.sidebar-close-btn,
+.files-pane-header,
+.files-pane-header button {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+
+#outline-list button,
+#files-list button {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding-top: calc(5px * var(--ui-scale, 1));
+  padding-bottom: calc(5px * var(--ui-scale, 1));
+}
+
+#welcome-screen {
+  inset: var(--header-h, 74px) 0 0 0;
+}
+
+#git-history-modal.git-popover {
+  top: calc(var(--header-h, 74px) + 4px) !important;
+}
+
+#appearance-modal,
+#meta-modal {
+  font-size: calc(13px * var(--ui-scale, 1));
+  width: min(calc(460px * var(--ui-scale, 1)), calc(100vw - 24px));
+}
+
+#appearance-modal button,
+#appearance-modal select,
+#appearance-modal input,
+#meta-modal button,
+#meta-modal select,
+#meta-modal input {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+}
+
+/* Center Bottom Slide Editor Toolbar & Scale Slide Chrome */
+#qps-slide-dock {
+  justify-content: center;
+  border-top: 1px solid var(--border, #d0d7de);
+  border-bottom: none;
+}
+
+.qps-slide-bar {
+  padding: calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  gap: calc(5px * var(--ui-scale, 1));
+}
+
+.qps-slide-bar button,
+.qps-slide-bar select {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  padding: calc(4px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
+}
+
+#qps-slide-sidebar {
+  width: calc(190px * var(--ui-scale, 1));
+  padding: calc(8px * var(--ui-scale, 1));
+  gap: calc(6px * var(--ui-scale, 1));
+}
+
+.qps-slide-sidebar-hdr {
+  font-size: calc(11px * var(--ui-scale, 1));
+}
+
+.qps-slide-thumb-card {
+  font-size: calc(12px * var(--ui-scale, 1));
+  padding: calc(8px * var(--ui-scale, 1));
+}
+
+.qps-slide-thumb-num {
+  font-size: calc(11px * var(--ui-scale, 1));
+}
+
+#zen-status-pill {
+  font-size: calc(12px * var(--ui-scale, 1));
+  padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
