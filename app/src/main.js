@@ -799,16 +799,19 @@ async function refreshGitHistoryModal() {
   try {
     const stRes = await fetch(`${API_BASE}/git/status`, { cache: "no-store" });
     const st = await stRes.json();
+    const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
     if (!st.hasDoc) {
       gitStatusEl.textContent = "Open or create a .qmd document first.";
       gitInitPanel?.classList.add("hidden");
       gitCommitPanel?.classList.add("hidden");
+      gitIgnoreBtn?.classList.add("hidden");
       return;
     }
     if (!st.isRepo) {
       gitStatusEl.textContent = `No Git repository found in ${st.repoRoot || "the document folder"}.`;
       gitInitPanel?.classList.remove("hidden");
       gitCommitPanel?.classList.add("hidden");
+      gitIgnoreBtn?.classList.add("hidden");
       diffSection?.classList.add("hidden");
       gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
       return;
@@ -816,6 +819,7 @@ async function refreshGitHistoryModal() {
     gitStatusEl.textContent = `Git repository detected: ${st.repoRoot}`;
     gitInitPanel?.classList.add("hidden");
     gitCommitPanel?.classList.remove("hidden");
+    gitIgnoreBtn?.classList.remove("hidden");
     selectedGitDiffFile = null;
     await refreshGitDiffPreview();
 
@@ -893,25 +897,59 @@ if (gitInitBtn) {
   });
 }
 
-if (gitCommitBtn) {
-  gitCommitBtn.addEventListener("click", async () => {
-    if (typeof saveDocument === "function") {
-      await saveDocument();
-    }
-    const message = gitCommitNote ? gitCommitNote.value : "";
-    const res = await fetch(`${API_BASE}/git/commit`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message })
-    });
+const gitIgnoreBtnEl = document.getElementById("btn-git-gitignore");
+if (gitIgnoreBtnEl) {
+  gitIgnoreBtnEl.addEventListener("click", async () => {
+    const res = await fetch(`${API_BASE}/git/gitignore`, { method: "POST" });
     const data = await res.json();
     if (!res.ok || !data.ok) {
-      await appAlert({ title: "Git Commit Failed", message: `Could not commit revision: ${data.error || "Unknown error"}` });
+      await appAlert({ title: "Update .gitignore Failed", message: `Could not update .gitignore: ${data.error || "Unknown error"}` });
       return;
     }
-    if (gitCommitNote) gitCommitNote.value = "";
+    const prog = document.getElementById("git-progress-status");
+    if (prog) {
+      prog.textContent = data.addedCount > 0
+        ? `Added ${data.addedCount} Quarto ignore rules to .gitignore.`
+        : ".gitignore already contains all default Quarto rules.";
+      prog.classList.remove("hidden");
+    }
     await refreshGitHistoryModal();
   });
+}
+
+async function runGitCommit(scope) {
+  if (typeof saveDocument === "function") {
+    await saveDocument();
+  }
+  const message = gitCommitNote ? gitCommitNote.value : "";
+  const res = await fetch(`${API_BASE}/git/commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, scope })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    await appAlert({ title: "Git Commit Failed", message: `Could not commit ${scope}: ${data.error || "Unknown error"}` });
+    return;
+  }
+  const prog = document.getElementById("git-progress-status");
+  if (prog) {
+    prog.textContent = data.noChanges
+      ? (scope === "project" ? "No uncommitted project changes to snapshot." : "No uncommitted changes in active document.")
+      : (scope === "project" ? `Committed project milestone (${data.commit}).` : `Committed document revision (${data.commit}).`);
+    prog.classList.remove("hidden");
+  }
+  if (gitCommitNote) gitCommitNote.value = "";
+  await refreshGitHistoryModal();
+}
+
+if (gitCommitBtn) {
+  gitCommitBtn.addEventListener("click", () => runGitCommit("file"));
+}
+
+const gitMilestoneBtn = document.getElementById("btn-git-milestone");
+if (gitMilestoneBtn) {
+  gitMilestoneBtn.addEventListener("click", () => runGitCommit("project"));
 }
 
 document.addEventListener("click", (e) => {

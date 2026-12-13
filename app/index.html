@@ -150,7 +150,10 @@
       <button type="button" id="btn-close-git-history" aria-label="Close">×</button>
     </div>
     <div class="modal-body">
-      <div id="git-repo-status" style="margin-bottom: 10px; font-size: 13px;"></div>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+        <div id="git-repo-status" style="font-size: 13px;"></div>
+        <button type="button" id="btn-git-gitignore" class="toolbar-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
+      </div>
       <div id="git-progress-status" class="git-progress hidden" aria-live="polite"></div>
       <div id="git-init-panel" class="hidden" style="margin-bottom: 14px;">
         <button type="button" id="btn-git-init">Initialize Git Repository in Document Folder</button>
@@ -167,9 +170,10 @@
         <div id="git-changed-files" class="git-changed-files"></div>
         <pre id="git-diff-viewer" class="git-diff-viewer" aria-label="Diff Preview"></pre>
       </div>
-      <div id="git-commit-panel" class="hidden" style="display: flex; gap: 8px; margin-bottom: 14px;">
-        <input type="text" id="git-commit-note" placeholder="Optional revision note (timestamp added automatically)" style="flex: 1; padding: 6px 8px;" />
-        <button type="button" id="btn-git-commit">Commit Revision</button>
+      <div id="git-commit-panel" class="hidden" style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
+        <input type="text" id="git-commit-note" placeholder="Optional revision or milestone note (timestamp added automatically)" style="flex: 1; min-width: 200px; padding: 6px 8px;" />
+        <button type="button" id="btn-git-commit" title="Stage and commit only the active .qmd file">Commit Revision</button>
+        <button type="button" id="btn-git-milestone" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Milestone</button>
       </div>
       <div id="git-commit-list" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px;"></div>
     </div>

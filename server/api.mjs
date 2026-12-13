@@ -740,6 +740,40 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
     return;
   }
 
+  const DEFAULT_QUARTO_GITIGNORE = [
+    "/.quarto/",
+    "/_freeze/",
+    "/_site/",
+    "/_book/",
+    "/*_files/",
+    "/*.html",
+    "/*.pdf",
+    "/*.docx",
+    ".Rhistory",
+    ".RData",
+    ".Rproj.user/",
+    ".DS_Store",
+    "Thumbs.db"
+  ];
+
+  async function syncQuartoGitignore(repoRoot) {
+    const gitignorePath = path.join(repoRoot, ".gitignore");
+    let existing = "";
+    try {
+      existing = await fs.readFile(gitignorePath, "utf8");
+    } catch {}
+    const existingLines = new Set(
+      existing.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    );
+    const missing = DEFAULT_QUARTO_GITIGNORE.filter((rule) => !existingLines.has(rule));
+    if (missing.length > 0) {
+      const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
+      const header = existing ? "\n# Quarto Paper Studio defaults\n" : "# Quarto Paper Studio defaults\n";
+      await fs.writeFile(gitignorePath, `${existing}${prefix}${header}${missing.join("\n")}\n`, "utf8");
+    }
+    return { gitignorePath, addedCount: missing.length };
+  }
+
   if (req.method === "POST" && reqUrl.pathname === "/git/init") {
     const { projectDir } = getActiveDoc();
     if (!projectDir) {
@@ -748,18 +782,30 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
     }
     const existingRoot = await getGitRepoRoot(projectDir);
     if (existingRoot) {
+      await syncQuartoGitignore(existingRoot);
       sendJson(res, 200, { ok: true, alreadyRepo: true, repoRoot: existingRoot }, origin);
       return;
     }
     await runGit(projectDir, ["init"]);
-    const gitignorePath = path.join(projectDir, ".gitignore");
-    try {
-      await fs.access(gitignorePath);
-    } catch {
-      await fs.writeFile(gitignorePath, ".quarto/\n_freeze/\n*.html\n*.pdf\n*.docx\n", "utf8");
-    }
+    await syncQuartoGitignore(projectDir);
     const repoRoot = await getGitRepoRoot(projectDir);
     sendJson(res, 200, { ok: true, alreadyRepo: false, repoRoot }, origin);
+    return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/git/gitignore") {
+    const { projectDir } = getActiveDoc();
+    if (!projectDir) {
+      sendJson(res, 400, { error: "No active document folder" }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    if (!repoRoot) {
+      sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
+      return;
+    }
+    const result = await syncQuartoGitignore(repoRoot);
+    sendJson(res, 200, { ok: true, ...result }, origin);
     return;
   }
 
@@ -775,17 +821,34 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
       return;
     }
     const body = await readJsonBody(req);
-    const message = formatTimestampedMessage(body.message);
-    const relFile = path.relative(repoRoot, qmdPath);
-    await runGit(repoRoot, ["add", "--", relFile]);
-    const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "--", relFile]);
-    if (!statusOut.trim()) {
-      sendJson(res, 200, { ok: true, noChanges: true, message }, origin);
-      return;
+    const scope = body.scope === "project" ? "project" : "file";
+    const rawNote = String(body.message || "").trim();
+    const formattedNote = scope === "project"
+      ? (rawNote ? `[Milestone] ${rawNote}` : "[Milestone] Project snapshot")
+      : rawNote;
+    const message = formatTimestampedMessage(formattedNote);
+
+    if (scope === "project") {
+      await runGit(repoRoot, ["add", "-A"]);
+      const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain"]);
+      if (!statusOut.trim()) {
+        sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
+        return;
+      }
+      await runGit(repoRoot, ["commit", "-m", message]);
+    } else {
+      const relFile = path.relative(repoRoot, qmdPath);
+      await runGit(repoRoot, ["add", "--", relFile]);
+      const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "--", relFile]);
+      if (!statusOut.trim()) {
+        sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
+        return;
+      }
+      await runGit(repoRoot, ["commit", "-m", message, "--", relFile]);
     }
-    await runGit(repoRoot, ["commit", "-m", message, "--", relFile]);
+
     const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
-    sendJson(res, 200, { ok: true, noChanges: false, commit: revOut.trim(), message }, origin);
+    sendJson(res, 200, { ok: true, noChanges: false, scope, commit: revOut.trim(), message }, origin);
     return;
   }
 
