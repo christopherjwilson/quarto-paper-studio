@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild app/src/main.js --bundle --format=esm --outfile=app/dist/bundle.js --sourcemap"
+    "build": "esbuild app/src/main.js --bundle --format=esm --outfile=app/dist/bundle.js --sourcemap",
+    "check": "node scripts/check-env.mjs",
+    "prestart": "node scripts/check-env.mjs",
+    "start": "node scripts/start-studio.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
