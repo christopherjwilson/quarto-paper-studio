@@ -6,6 +6,12 @@ A local browser-based editor for Quarto manuscripts (`.qmd`) and Reveal.js slide
 
 I work on a linux fodora laptop with R and Quarto installed.
 
+## Who is it for?
+
+I wanted a lightweight app to edit quarto (.qmd) files for writing documents of editing slides, without R Stuido, VS Code or Positron running in the background. This is for times when the focus is more on writing text or creating a slide deck than conducting analysis. The editor pane is designed to look more like a word processor than a code editor. When revealjs files are opened, switching to the slide editor tab allows direct manipulation of the slide elements while they are displayed, as well as slide layout templates and theming.
+
+You might find this useful if you like writing in quarto but sometimes don't want it to feel like a coding/analysis environment.
+
 ## Features
 
 - **Dual Document & Presentation Modes:** Edit standard Quarto documents (HTML, PDF, DOCX, APA manuscripts) and Reveal.js slide decks from a single local interface.
