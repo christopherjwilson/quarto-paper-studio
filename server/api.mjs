@@ -953,32 +953,35 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
       sendJson(res, 200, { isRepo: false, commits: [] }, origin);
       return;
     }
+    const scope = reqUrl.searchParams.get("scope") === "project" ? "project" : "file";
     const relFile = path.relative(repoRoot, qmdPath);
     const sep = "||";
     const recSep = "---QPS-COMMIT---";
-    const { stdout } = await runGit(repoRoot, [
-      "log",
-      "--follow",
-      `-n`,
-      "50",
-      `--format=${recSep}%h${sep}%ad${sep}%s`,
-      "--date=iso",
-      "--",
-      relFile
-    ]);
+    const logArgs = scope === "project"
+      ? ["log", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso"]
+      : ["log", "--follow", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso", "--", relFile];
+    let stdout = "";
+    try {
+      const resLog = await runGit(repoRoot, logArgs);
+      stdout = resLog.stdout;
+    } catch {
+      stdout = "";
+    }
     const commits = stdout
       .split(recSep)
       .map((chunk) => chunk.trim())
       .filter(Boolean)
       .map((chunk) => {
-        const [hash, date, ...rest] = chunk.split(sep);
+        const [hash = "", date = "", ...msgParts] = chunk.split(sep);
+        const message = msgParts.join(sep).trim();
         return {
-          hash: (hash || "").trim(),
-          date: (date || "").trim(),
-          message: rest.join(sep).trim()
+          hash: hash.trim(),
+          date: date.trim(),
+          message,
+          isMilestone: message.includes("[Milestone]")
         };
       });
-    sendJson(res, 200, { isRepo: true, repoRoot, commits }, origin);
+    sendJson(res, 200, { isRepo: true, repoRoot, scope, commits }, origin);
     return;
   }
 

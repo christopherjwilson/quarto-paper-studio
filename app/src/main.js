@@ -791,11 +791,29 @@ async function refreshGitDiffPreview(overrideFile = null) {
   }
 }
 
-async function refreshGitHistoryModal() {
+let activeGitHistoryScope = "file";
+
+function syncGitHistoryTabUI() {
+  const tabFile = document.getElementById("btn-git-tab-file");
+  const tabProject = document.getElementById("btn-git-tab-project");
+  if (tabFile) {
+    const isFile = activeGitHistoryScope === "file";
+    tabFile.classList.toggle("active", isFile);
+    tabFile.style.fontWeight = isFile ? "600" : "400";
+  }
+  if (tabProject) {
+    const isProj = activeGitHistoryScope === "project";
+    tabProject.classList.toggle("active", isProj);
+    tabProject.style.fontWeight = isProj ? "600" : "400";
+  }
+}
+
+async function refreshGitHistoryModal(skipDiffRefresh = false) {
   if (!gitStatusEl || !gitCommitList) return;
   gitStatusEl.textContent = "Checking repository status...";
   gitCommitList.innerHTML = "";
   const diffSection = document.getElementById("git-diff-section");
+  const tabsEl = document.getElementById("git-history-tabs");
   try {
     const stRes = await fetch(`${API_BASE}/git/status`, { cache: "no-store" });
     const st = await stRes.json();
@@ -805,6 +823,7 @@ async function refreshGitHistoryModal() {
       gitInitPanel?.classList.add("hidden");
       gitCommitPanel?.classList.add("hidden");
       gitIgnoreBtn?.classList.add("hidden");
+      tabsEl?.classList.add("hidden");
       return;
     }
     if (!st.isRepo) {
@@ -812,6 +831,7 @@ async function refreshGitHistoryModal() {
       gitInitPanel?.classList.remove("hidden");
       gitCommitPanel?.classList.add("hidden");
       gitIgnoreBtn?.classList.add("hidden");
+      tabsEl?.classList.add("hidden");
       diffSection?.classList.add("hidden");
       gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
       return;
@@ -820,14 +840,21 @@ async function refreshGitHistoryModal() {
     gitInitPanel?.classList.add("hidden");
     gitCommitPanel?.classList.remove("hidden");
     gitIgnoreBtn?.classList.remove("hidden");
-    selectedGitDiffFile = null;
-    await refreshGitDiffPreview();
+    tabsEl?.classList.remove("hidden");
+    syncGitHistoryTabUI();
 
-    const histRes = await fetch(`${API_BASE}/git/history`, { cache: "no-store" });
+    if (!skipDiffRefresh) {
+      selectedGitDiffFile = null;
+      await refreshGitDiffPreview();
+    }
+
+    const histRes = await fetch(`${API_BASE}/git/history?scope=${encodeURIComponent(activeGitHistoryScope)}`, { cache: "no-store" });
     const hist = await histRes.json();
     const commits = hist.commits || [];
     if (!commits.length) {
-      gitCommitList.textContent = "No commits recorded yet for this document.";
+      gitCommitList.textContent = activeGitHistoryScope === "project"
+        ? "No commits recorded yet in this repository."
+        : "No commits recorded yet for this document.";
       return;
     }
     for (const c of commits) {
@@ -842,31 +869,43 @@ async function refreshGitHistoryModal() {
       meta.textContent = `${c.hash} · ${c.date}`;
       info.appendChild(msg);
       info.appendChild(meta);
-
-      const restoreBtn = document.createElement("button");
-      restoreBtn.type = "button";
-      restoreBtn.textContent = "Restore";
-      restoreBtn.addEventListener("click", async () => {
-        const rRes = await fetch(`${API_BASE}/git/restore`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ hash: c.hash })
-        });
-        const rData = await rRes.json();
-        if (!rRes.ok || !rData.ok) {
-          await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
-          return;
-        }
-        if (view) {
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: rData.content }
-          });
-        }
-        gitModal?.classList.add("hidden");
-      });
-
       row.appendChild(info);
-      row.appendChild(restoreBtn);
+
+      if (activeGitHistoryScope === "file") {
+        const restoreBtn = document.createElement("button");
+        restoreBtn.type = "button";
+        restoreBtn.textContent = "Restore";
+        restoreBtn.addEventListener("click", async () => {
+          const rRes = await fetch(`${API_BASE}/git/restore`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hash: c.hash })
+          });
+          const rData = await rRes.json();
+          if (!rRes.ok || !rData.ok) {
+            await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
+            return;
+          }
+          if (view) {
+            view.dispatch({
+              changes: { from: 0, to: view.state.doc.length, insert: rData.content }
+            });
+          }
+          gitModal?.classList.add("hidden");
+        });
+        row.appendChild(restoreBtn);
+      } else {
+        const badge = document.createElement("span");
+        badge.textContent = c.isMilestone ? "Milestone" : "Project";
+        badge.style.fontSize = "11px";
+        badge.style.padding = "2px 7px";
+        badge.style.borderRadius = "999px";
+        badge.style.border = "1px solid var(--border, #d0d7de)";
+        badge.style.color = c.isMilestone ? "var(--accent, #0969da)" : "var(--muted, #57606a)";
+        badge.style.whiteSpace = "nowrap";
+        row.appendChild(badge);
+      }
+
       gitCommitList.appendChild(row);
     }
   } catch (err) {
@@ -940,7 +979,25 @@ async function runGitCommit(scope) {
     prog.classList.remove("hidden");
   }
   if (gitCommitNote) gitCommitNote.value = "";
+  activeGitHistoryScope = scope === "project" ? "project" : "file";
   await refreshGitHistoryModal();
+}
+
+const gitTabFileBtn = document.getElementById("btn-git-tab-file");
+const gitTabProjectBtn = document.getElementById("btn-git-tab-project");
+if (gitTabFileBtn) {
+  gitTabFileBtn.addEventListener("click", () => {
+    if (activeGitHistoryScope === "file") return;
+    activeGitHistoryScope = "file";
+    refreshGitHistoryModal(true);
+  });
+}
+if (gitTabProjectBtn) {
+  gitTabProjectBtn.addEventListener("click", () => {
+    if (activeGitHistoryScope === "project") return;
+    activeGitHistoryScope = "project";
+    refreshGitHistoryModal(true);
+  });
 }
 
 if (gitCommitBtn) {

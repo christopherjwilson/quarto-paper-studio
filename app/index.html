@@ -175,6 +175,10 @@
         <button type="button" id="btn-git-commit" title="Stage and commit only the active .qmd file">Commit Revision</button>
         <button type="button" id="btn-git-milestone" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Milestone</button>
       </div>
+      <div id="git-history-tabs" class="hidden" style="display: flex; gap: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--border, #d0d7de); padding-bottom: 6px;">
+        <button type="button" id="btn-git-tab-file" class="toolbar-btn active" style="font-weight: 600;">Document Revisions</button>
+        <button type="button" id="btn-git-tab-project" class="toolbar-btn">Project Timeline</button>
+      </div>
       <div id="git-commit-list" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px;"></div>
     </div>
   </div>
