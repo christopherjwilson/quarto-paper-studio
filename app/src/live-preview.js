@@ -126,7 +126,7 @@ function buildDecorations(view) {
 
         if (name === "Link") {
           const raw = doc.sliceString(node.from, node.to);
-          if (/^\[[^\]]*@/.test(raw)) return;
+          if (/^\[(?:[^\]]*@|\^)/.test(raw)) return;
           items.push({ from: node.from, to: node.to, deco: linkMark });
           if (!active) {
             const child = node.node.cursor();

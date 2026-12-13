@@ -1,8 +1,8 @@
 // app/src/rich-widgets.js
 // Cursor-aware live rendering for citations, xrefs, headings, KaTeX math, code chunks, callouts, and tables.
 
-import { RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
+import { Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
 import katex from "katex";
 
 export const setBibEntriesEffect = StateEffect.define();
@@ -30,6 +30,20 @@ function selectionOverlaps(selection, from, to) {
     if (range.from <= to && range.to >= from) return true;
   }
   return false;
+}
+
+function getInnerEditPos(doc, from, to) {
+  const firstLine = doc.lineAt(from);
+  if (firstLine.to + 1 <= to) {
+    return firstLine.to + 1;
+  }
+  return from;
+}
+
+function focusAndMeasure(view, anchor) {
+  view.dispatch({ selection: { anchor }, scrollIntoView: true });
+  view.focus();
+  view.requestMeasure();
 }
 
 function getYamlEndLine(doc) {
@@ -129,8 +143,7 @@ class SlideDivWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -178,8 +191,7 @@ class ImageBlockWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -260,8 +272,7 @@ class ColumnsLayoutWidget extends WidgetType {
     wrap.appendChild(grid);
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -407,8 +418,7 @@ class MathWidget extends WidgetType {
     }
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos + 1 }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return el;
   }
@@ -471,8 +481,7 @@ class CodeChunkWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -516,8 +525,7 @@ class CalloutWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -573,8 +581,7 @@ class FloatDivWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -634,8 +641,7 @@ class TableWidget extends WidgetType {
 
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
-      view.focus();
+      focusAndMeasure(view, this.pos);
     });
     return wrap;
   }
@@ -921,7 +927,7 @@ function buildBlockWidgets(state) {
           builder.add(
             from,
             to,
-            Decoration.replace({ widget: new CodeChunkWidget(langLabel, chunkLabel, innerLines, from), block: true })
+            Decoration.replace({ widget: new CodeChunkWidget(langLabel, chunkLabel, innerLines, getInnerEditPos(doc, from, to)), block: true })
           );
         }
         lineNo = endLineNo + 1;
@@ -938,30 +944,57 @@ function buildBlockWidgets(state) {
         endLineNo++;
       }
       if (closingMatch && endLineNo <= doc.lines) {
+        let label = (closingMatch[1] || "").trim();
+        let finalEndLine = endLineNo;
+        if (!label && endLineNo + 1 <= doc.lines) {
+          const nextAttr = doc.line(endLineNo + 1).text.trim().match(/^\{([^}]*#eq-[^}]*)\}$/i);
+          if (nextAttr) {
+            label = nextAttr[1].trim();
+            finalEndLine = endLineNo + 1;
+          }
+        }
+        const eqIdMatch = label.match(/#(eq-[a-zA-Z0-9_-]+)/i);
+        if (eqIdMatch) {
+          const xrefIndex = buildXrefIndex(doc, yamlEndLine);
+          label = xrefIndex.get(normalizeXrefId(eqIdMatch[1])) || label;
+        }
         const from = line.from;
-        const to = doc.line(endLineNo).to;
+        const to = doc.line(finalEndLine).to;
         if (!selectionOverlaps(sel, from, to)) {
           const expr = doc.sliceString(line.to + 1, doc.line(endLineNo).from).trim();
-          const label = (closingMatch[1] || "").trim();
-          builder.add(from, to, Decoration.replace({ widget: new MathWidget(expr, true, from, label), block: true }));
+          builder.add(from, to, Decoration.replace({ widget: new MathWidget(expr, true, getInnerEditPos(doc, from, to), label), block: true }));
         }
-        lineNo = endLineNo + 1;
+        lineNo = finalEndLine + 1;
         continue;
       }
     }
 
     const singleMath = text.match(/^\$\$(.+?)\$\$(?:\s*\{([^}]*)\})?$/);
     if (singleMath) {
+      let label = (singleMath[2] || "").trim();
+      let finalEndLine = lineNo;
+      if (!label && lineNo + 1 <= doc.lines) {
+        const nextAttr = doc.line(lineNo + 1).text.trim().match(/^\{([^}]*#eq-[^}]*)\}$/i);
+        if (nextAttr) {
+          label = nextAttr[1].trim();
+          finalEndLine = lineNo + 1;
+        }
+      }
+      const eqIdMatch = label.match(/#(eq-[a-zA-Z0-9_-]+)/i);
+      if (eqIdMatch) {
+        const xrefIndex = buildXrefIndex(doc, yamlEndLine);
+        label = xrefIndex.get(normalizeXrefId(eqIdMatch[1])) || label;
+      }
       const from = line.from;
-      const to = line.to;
+      const to = doc.line(finalEndLine).to;
       if (!selectionOverlaps(sel, from, to)) {
         builder.add(
           from,
           to,
-          Decoration.replace({ widget: new MathWidget(singleMath[1].trim(), true, from, (singleMath[2] || "").trim()), block: true })
+          Decoration.replace({ widget: new MathWidget(singleMath[1].trim(), true, from + 2, label), block: true })
         );
       }
-      lineNo++;
+      lineNo = finalEndLine + 1;
       continue;
     }
 
@@ -1034,32 +1067,32 @@ function buildBlockWidgets(state) {
             builder.add(
               from,
               to,
-              Decoration.replace({ widget: new FloatDivWidget(kind, label, caption, summary, from), block: true })
+              Decoration.replace({ widget: new FloatDivWidget(kind, label, caption, summary, getInnerEditPos(doc, from, to)), block: true })
             );
           } else if (calloutMatch) {
             const kind = calloutMatch[1].toLowerCase();
             const titleMatch = attrs.match(/title="([^"]*)"/) || attrs.match(/title='([^']*)'/);
             const defaultTitle = kind.charAt(0).toUpperCase() + kind.slice(1);
             const title = titleMatch ? titleMatch[1] : defaultTitle;
-            builder.add(from, to, Decoration.replace({ widget: new CalloutWidget(kind, title, body, from), block: true }));
+            builder.add(from, to, Decoration.replace({ widget: new CalloutWidget(kind, title, body, getInnerEditPos(doc, from, to)), block: true }));
           } else if (isColumns) {
             const cols = parseNestedColumns(doc, lineNo, endLineNo);
             if (cols.length > 0) {
-              builder.add(from, to, Decoration.replace({ widget: new ColumnsLayoutWidget(cols, from), block: true }));
+              builder.add(from, to, Decoration.replace({ widget: new ColumnsLayoutWidget(cols, getInnerEditPos(doc, from, to)), block: true }));
             } else {
-              builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", "Columns", body, from), block: true }));
+              builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", "Columns", body, getInnerEditPos(doc, from, to)), block: true }));
             }
           } else if (isNotes) {
-            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("notes", "Speaker Notes", body, from), block: true }));
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("notes", "Speaker Notes", body, getInnerEditPos(doc, from, to)), block: true }));
           } else if (isEditable || isFragment) {
             const badges = [];
             if (isFragment) badges.push("Fragment");
             if (isEditable) badges.push("Editable");
             const variant = isFragment ? "fragment" : "editable";
-            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget(variant, badges.join(" · "), body, from), block: true }));
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget(variant, badges.join(" · "), body, getInnerEditPos(doc, from, to)), block: true }));
           } else {
             const cleanLabel = attrs.replace(/^\{|\}$/g, "").trim() || "Div";
-            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", cleanLabel, body, from), block: true }));
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", cleanLabel, body, getInnerEditPos(doc, from, to)), block: true }));
           }
         }
         lineNo = endLineNo + 1;
@@ -1179,11 +1212,24 @@ function buildInlineWidgets(view) {
         const fnDefMatch = text.match(/^(\[\^([a-zA-Z0-9_-]+)\]:)/);
         const fnDefEnd = fnDefMatch ? fnDefMatch[1].length : 0;
         if (fnDefMatch) {
-          candidates.push({
-            from: line.from,
-            to: line.from + fnDefEnd,
-            deco: Decoration.mark({ class: "cm-rich-fn-def-label" })
-          });
+          const id = fnDefMatch[2];
+          const absFrom = line.from;
+          const absTo = line.from + fnDefEnd;
+          if (!selectionOverlaps(selection, absFrom, absTo)) {
+            const num = fnIndex.refNums.get(id) || id;
+            const bodyText = text.slice(fnDefEnd).trim();
+            candidates.push({
+              from: absFrom,
+              to: absTo,
+              deco: Decoration.replace({ widget: new FootnoteWidget(num, bodyText, absFrom, 2) })
+            });
+          } else {
+            candidates.push({ from: absFrom, to: absFrom + 2, deco: Decoration.mark({ class: "cm-rich-fn-delim" }) });
+            if (absTo - 2 > absFrom + 2) {
+              candidates.push({ from: absFrom + 2, to: absTo - 2, deco: Decoration.mark({ class: "cm-rich-fn-edit" }) });
+            }
+            candidates.push({ from: absTo - 2, to: absTo, deco: Decoration.mark({ class: "cm-rich-fn-delim" }) });
+          }
         }
 
         // 1c. Inline footnotes: ^[Footnote text.]
@@ -1368,3 +1414,204 @@ export const inlineWidgetsPlugin = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations }
 );
+
+function findMultiLineBlockRanges(doc) {
+  const ranges = [];
+  const yamlEndLine = getYamlEndLine(doc);
+  let lineNo = yamlEndLine + 1;
+
+  while (lineNo <= doc.lines) {
+    const line = doc.line(lineNo);
+    const text = line.text.trim();
+
+    // Fenced code blocks
+    const fenceMatch = text.match(/^(`{3,}|~{3,})(.*)$/);
+    if (fenceMatch) {
+      const fenceTicks = fenceMatch[1];
+      let endLineNo = lineNo + 1;
+      while (endLineNo <= doc.lines && !doc.line(endLineNo).text.trim().startsWith(fenceTicks)) {
+        endLineNo++;
+      }
+      if (endLineNo <= doc.lines) {
+        if (endLineNo > lineNo) {
+          ranges.push({ startLine: lineNo, endLine: endLineNo, from: line.from, to: doc.line(endLineNo).to });
+        }
+        lineNo = endLineNo + 1;
+        continue;
+      }
+    }
+
+    // Multi-line display math (with optional next-line {#eq-...})
+    if (text === "$$") {
+      let endLineNo = lineNo + 1;
+      let foundClose = false;
+      while (endLineNo <= doc.lines) {
+        if (/^\$\$(?:\s*\{[^}]*\})?$/.test(doc.line(endLineNo).text.trim())) {
+          foundClose = true;
+          break;
+        }
+        endLineNo++;
+      }
+      if (foundClose && endLineNo <= doc.lines) {
+        let finalEndLine = endLineNo;
+        if (finalEndLine + 1 <= doc.lines && /^\{[^}]*#eq-[^}]*\}$/i.test(doc.line(finalEndLine + 1).text.trim())) {
+          finalEndLine++;
+        }
+        ranges.push({ startLine: lineNo, endLine: finalEndLine, from: line.from, to: doc.line(finalEndLine).to });
+        lineNo = finalEndLine + 1;
+        continue;
+      }
+    }
+
+    // Single-line display math with next-line {#eq-...}
+    if (/^\$\$(.+?)\$\$$/.test(text) && lineNo + 1 <= doc.lines) {
+      if (/^\{[^}]*#eq-[^}]*\}$/i.test(doc.line(lineNo + 1).text.trim())) {
+        ranges.push({ startLine: lineNo, endLine: lineNo + 1, from: line.from, to: doc.line(lineNo + 1).to });
+        lineNo += 2;
+        continue;
+      }
+    }
+
+    // Fenced divs (callouts, figures, tables, slide divs)
+    const divMatch = text.match(/^(:{3,})(?:\s+(.*))?$/);
+    if (divMatch && divMatch[2]) {
+      let depth = 1;
+      let endLineNo = lineNo + 1;
+      while (endLineNo <= doc.lines && depth > 0) {
+        const t = doc.line(endLineNo).text.trim();
+        if (/^:{3,}\s+\S/.test(t)) depth++;
+        else if (/^:{3,}\s*$/.test(t)) depth--;
+        if (depth === 0) break;
+        endLineNo++;
+      }
+      if (depth === 0 && endLineNo <= doc.lines && endLineNo > lineNo) {
+        ranges.push({ startLine: lineNo, endLine: endLineNo, from: line.from, to: doc.line(endLineNo).to });
+        lineNo = endLineNo + 1;
+        continue;
+      }
+    }
+
+    // Markdown pipe tables
+    if (text.includes("|") && lineNo + 1 <= doc.lines && isTableSeparator(doc.line(lineNo + 1).text)) {
+      let endLineNo = lineNo + 2;
+      while (endLineNo <= doc.lines && doc.line(endLineNo).text.includes("|") && doc.line(endLineNo).text.trim() !== "") {
+        endLineNo++;
+      }
+      endLineNo--;
+      if (endLineNo + 1 <= doc.lines && /^(?:Table:|:\s)/.test(doc.line(endLineNo + 1).text.trim())) {
+        endLineNo++;
+      } else if (endLineNo + 2 <= doc.lines && doc.line(endLineNo + 1).text.trim() === "" && /^(?:Table:|:\s)/.test(doc.line(endLineNo + 2).text.trim())) {
+        endLineNo += 2;
+      }
+      if (endLineNo > lineNo) {
+        ranges.push({ startLine: lineNo, endLine: endLineNo, from: line.from, to: doc.line(endLineNo).to });
+      }
+      lineNo = endLineNo + 1;
+      continue;
+    }
+
+    lineNo++;
+  }
+
+  return ranges;
+}
+
+function moveInExpandedBlock(view, dir) {
+  if (view.dom.querySelector(".cm-tooltip-autocomplete")) return false;
+  const sel = view.state.selection.main;
+  if (!sel.empty) return false;
+
+  const doc = view.state.doc;
+  const curLine = doc.lineAt(sel.head);
+  const col = sel.head - curLine.from;
+  const blocks = findMultiLineBlockRanges(doc);
+  const block = blocks.find((b) => curLine.number >= b.startLine && curLine.number <= b.endLine);
+  if (!block) return false;
+
+  if (dir < 0 && curLine.number > block.startLine) {
+    const prev = doc.line(curLine.number - 1);
+    view.dispatch({
+      selection: { anchor: prev.from + Math.min(col, prev.length) },
+      scrollIntoView: true
+    });
+    return true;
+  }
+
+  if (dir > 0 && curLine.number < block.endLine) {
+    const next = doc.line(curLine.number + 1);
+    view.dispatch({
+      selection: { anchor: next.from + Math.min(col, next.length) },
+      scrollIntoView: true
+    });
+    return true;
+  }
+
+  return false;
+}
+
+export const expandedBlockNavKeymap = Prec.high(
+  keymap.of([
+    { key: "ArrowUp", run: (view) => moveInExpandedBlock(view, -1) },
+    { key: "ArrowDown", run: (view) => moveInExpandedBlock(view, 1) }
+  ])
+);
+
+export const blockMeasurePlugin = ViewPlugin.fromClass(
+  class {
+    update(update) {
+      if (update.startState.field(blockWidgetsField) !== update.state.field(blockWidgetsField)) {
+        update.view.requestMeasure();
+      }
+    }
+  }
+);
+
+export const expandedBlockClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (event.button !== 0 || event.detail !== 1) return false;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+
+    const lineEl = event.target instanceof Element ? event.target.closest(".cm-line") : null;
+    if (!lineEl || !view.contentDOM.contains(lineEl)) return false;
+
+    let lineStartPos;
+    try {
+      lineStartPos = view.posAtDOM(lineEl, 0);
+    } catch {
+      return false;
+    }
+
+    const doc = view.state.doc;
+    const domLine = doc.lineAt(lineStartPos);
+    const blocks = findMultiLineBlockRanges(doc);
+    const inExpandedBlock = blocks.some((b) => domLine.number >= b.startLine && domLine.number <= b.endLine);
+    if (!inExpandedBlock) return false;
+
+    const cmPos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (cmPos != null && doc.lineAt(cmPos).number === domLine.number) {
+      return false;
+    }
+
+    let targetPos = domLine.to;
+    const lineRect = lineEl.getBoundingClientRect();
+    if (event.clientX <= lineRect.left + 2) {
+      targetPos = domLine.from;
+    } else if (typeof document.caretRangeFromPoint === "function") {
+      const range = document.caretRangeFromPoint(event.clientX, event.clientY);
+      if (range && lineEl.contains(range.startContainer)) {
+        try {
+          const exact = view.posAtDOM(range.startContainer, range.startOffset);
+          targetPos = Math.max(domLine.from, Math.min(domLine.to, exact));
+        } catch {
+          targetPos = domLine.to;
+        }
+      }
+    }
+
+    event.preventDefault();
+    view.dispatch({ selection: { anchor: targetPos }, scrollIntoView: true });
+    view.focus();
+    view.requestMeasure();
+    return true;
+  }
+});

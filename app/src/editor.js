@@ -11,7 +11,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
 import { livePreviewPlugin, yamlFoldField } from "./live-preview.js";
-import { bibEntriesField, blockWidgetsField, inlineWidgetsPlugin } from "./rich-widgets.js";
+import { bibEntriesField, blockWidgetsField, inlineWidgetsPlugin, blockMeasurePlugin, expandedBlockNavKeymap, expandedBlockClickHandler } from "./rich-widgets.js";
 
 const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "700", color: "var(--text)" },
@@ -47,6 +47,9 @@ export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExten
       yamlFoldField,
       bibEntriesField,
       blockWidgetsField,
+      blockMeasurePlugin,
+      expandedBlockNavKeymap,
+      expandedBlockClickHandler,
       inlineWidgetsPlugin,
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       updateListener,
