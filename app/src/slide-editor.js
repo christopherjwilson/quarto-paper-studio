@@ -253,17 +253,19 @@ export function createSlideEditorController({
     return blocks.join("\n\n") || el.innerText.trim();
   };
 
+  const isTopLevelDivOpen = (trimmedLine) => /^:{3,}\s*(?:\{|[^:\s])/.test(trimmedLine);
+  const isDivClose = (trimmedLine) => /^:{3,}\s*$/.test(trimmedLine);
+
   const replaceNthRawList = (slideSource, targetIdx, newListMd) => {
     const lines = slideSource.split("\n");
-    let inFence = false, inCallout = false, inEditable = false, listCount = 0, i = 0;
+    let inFence = false, divDepth = 0, listCount = 0, i = 0;
     while (i < lines.length) {
-      const line = lines[i];
-      if (/^```/.test(line.trim())) { inFence = !inFence; i++; continue; }
+      const trimmed = lines[i].trim();
+      if (/^```/.test(trimmed)) { inFence = !inFence; i++; continue; }
       if (inFence) { i++; continue; }
-      if (/^:::\s*\{[^}]*\.callout/.test(line.trim())) { inCallout = true; i++; continue; }
-      if (/^:::\s*\{[^}]*\.editable/.test(line.trim())) { inEditable = true; i++; continue; }
-      if (/^:::\s*$/.test(line.trim())) { inCallout = false; inEditable = false; i++; continue; }
-      if (!inCallout && !inEditable && /^\s*(?:[-*+]|\d+\.)\s+/.test(line)) {
+      if (isTopLevelDivOpen(trimmed)) { divDepth++; i++; continue; }
+      if (isDivClose(trimmed)) { divDepth = Math.max(0, divDepth - 1); i++; continue; }
+      if (divDepth === 0 && /^\s*(?:[-*+]|\d+\.)\s+/.test(lines[i])) {
         const start = i;
         while (i < lines.length && (/^\s*(?:[-*+]|\d+\.)\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && lines[i].trim() !== ""))) i++;
         if (listCount === targetIdx) {
@@ -278,14 +280,106 @@ export function createSlideEditorController({
     return slideSource;
   };
 
+  const replaceNthTopParagraph = (slideSource, targetIdx, newParaMd) => {
+    const lines = slideSource.split("\n");
+    let inFence = false, divDepth = 0, paraCount = 0, i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (/^```/.test(trimmed)) { inFence = !inFence; i++; continue; }
+      if (inFence) { i++; continue; }
+      if (isTopLevelDivOpen(trimmed)) { divDepth++; i++; continue; }
+      if (isDivClose(trimmed)) { divDepth = Math.max(0, divDepth - 1); i++; continue; }
+      if (divDepth > 0 || trimmed === "") { i++; continue; }
+      if (/^#{1,6}\s+/.test(trimmed) || /^!\[/.test(trimmed) || /^\|/.test(trimmed)) { i++; continue; }
+      if (/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) {
+        while (i < lines.length && (/^\s*(?:[-*+]|\d+\.)\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && lines[i].trim() !== ""))) i++;
+        continue;
+      }
+      if (/^>/.test(trimmed)) {
+        const start = i;
+        while (i < lines.length && /^>/.test(lines[i].trim())) i++;
+        if (paraCount === targetIdx) {
+          lines.splice(start, i - start, ...(newParaMd ? newParaMd.split("\n") : []));
+          return lines.join("\n");
+        }
+        paraCount++;
+        continue;
+      }
+      const start = i;
+      while (
+        i < lines.length &&
+        lines[i].trim() !== "" &&
+        !isTopLevelDivOpen(lines[i].trim()) &&
+        !isDivClose(lines[i].trim()) &&
+        !/^```/.test(lines[i].trim()) &&
+        !/^#{1,6}\s+/.test(lines[i].trim()) &&
+        !/^!\[/.test(lines[i].trim()) &&
+        !/^\|/.test(lines[i].trim()) &&
+        !/^>/.test(lines[i].trim()) &&
+        !/^\s*(?:[-*+]|\d+\.)\s+/.test(lines[i])
+      ) {
+        i++;
+      }
+      if (paraCount === targetIdx) {
+        lines.splice(start, i - start, ...(newParaMd ? newParaMd.split("\n") : []));
+        return lines.join("\n");
+      }
+      paraCount++;
+    }
+    return slideSource;
+  };
+
+  const replaceNthStandaloneDiv = (slideSource, targetIdx, replacer) => {
+    const lines = slideSource.split("\n");
+    let inFence = false, i = 0, divCount = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (/^```/.test(trimmed)) { inFence = !inFence; i++; continue; }
+      if (inFence) { i++; continue; }
+      const openMatch = trimmed.match(/^(:{3,})\s*(\{[^}]*\}|[^:\s]+)\s*$/);
+      if (openMatch) {
+        const start = i;
+        const openRaw = openMatch[2];
+        const isSpecial = /\.(?:columns|column|callout|notes)\b/.test(openRaw) || /^callout-/.test(openRaw) || openRaw === "notes";
+        let depth = 1;
+        i++;
+        while (i < lines.length && depth > 0) {
+          const t = lines[i].trim();
+          if (/^```/.test(t)) { inFence = !inFence; i++; continue; }
+          if (!inFence) {
+            if (isTopLevelDivOpen(t)) depth++;
+            else if (isDivClose(t)) depth--;
+          }
+          if (depth === 0) break;
+          i++;
+        }
+        const end = i < lines.length ? i : lines.length - 1;
+        if (!isSpecial) {
+          if (divCount === targetIdx) {
+            const inner = lines.slice(start + 1, end).join("\n");
+            const replacement = replacer({ openLine: lines[start], openAttrs: openRaw, inner, closeLine: lines[end] });
+            lines.splice(start, end - start + 1, ...(replacement ? replacement.split("\n") : []));
+            return lines.join("\n");
+          }
+          divCount++;
+        }
+        i = end + 1;
+        continue;
+      }
+      i++;
+    }
+    return slideSource;
+  };
+
   const SLIDE_TEMPLATES = {
-    bullets: `## New Slide\n\n::: {.editable}\n- Point 1\n- Point 2\n:::`,
+    bullets: `## New Slide\n\n- Point 1\n- Point 2`,
     section: `# Section Title`,
-    hero: `## WE ARE BUILDING THE FUTURE\n\n::: {.editable}\nA concise **statement** or positioning summary that commands attention.\n:::`,
-    columns: `## Two-Column Slide\n\n:::: {.columns}\n::: {.column width="50%" .editable}\n- Left point 1\n- Left point 2\n:::\n::: {.column width="50%" .editable}\n- Right point 1\n- Right point 2\n:::\n::::`,
-    showcase: `## Point The Way\n\n:::: {.columns}\n::: {.column width="55%" .editable}\n**Lead with clarity.**\n\nPair a bold statement on the left with a diagram or key takeaways on the right.\n:::\n::: {.column width="45%" .editable}\n- Key metric or takeaway 1\n- Key metric or takeaway 2\n:::\n::::`,
-    metrics: `## Key Numbers\n\n:::: {.columns .studio-metrics-grid}\n::: {.column width="33%" .editable}\n**300+**\n\nProjects delivered\n:::\n::: {.column width="33%" .editable}\n**150**\n\nActive collaborators\n:::\n::: {.column width="33%" .editable}\n**8**\n\nPartner institutions\n:::\n::::`,
-    cards: `## Team & Highlights\n\n:::: {.columns .studio-cards-grid}\n::: {.column width="25%" .editable}\n**CARD ONE**\n\nSummary\n:::\n::: {.column width="25%" .editable}\n**CARD TWO**\n\nSummary\n:::\n::: {.column width="25%" .editable}\n**CARD THREE**\n\nSummary\n:::\n::: {.column width="25%" .editable}\n**CARD FOUR**\n\nSummary\n:::\n::::`
+    hero: `## WE ARE BUILDING THE FUTURE\n\nA concise **statement** or positioning summary that commands attention.`,
+    columns: `## Two-Column Slide\n\n:::: {.columns}\n::: {.column width="50%"}\n- Left point 1\n- Left point 2\n:::\n::: {.column width="50%"}\n- Right point 1\n- Right point 2\n:::\n::::`,
+    showcase: `## Point The Way\n\n:::: {.columns}\n::: {.column width="55%"}\n**Lead with clarity.**\n\nPair a bold statement on the left with a diagram or key takeaways on the right.\n:::\n::: {.column width="45%"}\n- Key metric or takeaway 1\n- Key metric or takeaway 2\n:::\n::::`,
+    metrics: `## Key Numbers\n\n:::: {.columns .studio-metrics-grid}\n::: {.column width="33%"}\n**300+**\n\nProjects delivered\n:::\n::: {.column width="33%"}\n**150**\n\nActive collaborators\n:::\n::: {.column width="33%"}\n**8**\n\nPartner institutions\n:::\n::::`,
+    cards: `## Team & Highlights\n\n:::: {.columns .studio-cards-grid}\n::: {.column width="25%"}\n**CARD ONE**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD TWO**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD THREE**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD FOUR**\n\nSummary\n:::\n::::`
   };
 
   const addSlideOfType = async (type) => {
@@ -335,9 +429,16 @@ export function createSlideEditorController({
     });
     if (!ok) return;
 
-    if (selectedItem.type === "editable") {
+    if (selectedItem.type === "column") {
       let c = 0;
-      slides[idx] = slides[idx].replace(/:::\s*\{[^}]*\.editable[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === selectedItem.index ? "" : f)).trim();
+      slides[idx] = slides[idx]
+        .replace(/:::\s*\{[^}]*\.column\b[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === selectedItem.index ? "" : f))
+        .replace(/:{3,}\s*\{[^}]*\.columns\b[^}]*\}\s*:{3,}\n?/g, "")
+        .trim();
+    } else if (selectedItem.type === "fenceddiv") {
+      slides[idx] = replaceNthStandaloneDiv(slides[idx], selectedItem.index, () => "").trim();
+    } else if (selectedItem.type === "paragraph") {
+      slides[idx] = replaceNthTopParagraph(slides[idx], selectedItem.index, "").trim();
     } else if (selectedItem.type === "rawlist") {
       slides[idx] = replaceNthRawList(slides[idx], selectedItem.index, "").trim();
     } else if (selectedItem.type === "callout") {
@@ -353,33 +454,40 @@ export function createSlideEditorController({
   };
 
   const toggleFragmentOnSelection = async () => {
-    if (!selectedItem || (selectedItem.type !== "editable" && selectedItem.type !== "rawlist")) {
-      await appAlert({ title: "Select a Block", message: "Click inside a bullet list or text block first, then click Fragment." });
+    const supported = new Set(["column", "fenceddiv", "paragraph", "rawlist"]);
+    if (!selectedItem || !supported.has(selectedItem.type)) {
+      await appAlert({ title: "Select a Block", message: "Click inside a column, bullet list, or text block first, then click Fragment." });
       return;
     }
     const { frontmatter, slides } = splitSlides(getQmd());
     const idx = getActiveContentSlideIndex(slides);
     if (idx < 0 || !slides[idx]) return;
 
-    if (selectedItem.type === "editable") {
+    if (selectedItem.type === "column") {
       let c = 0;
-      slides[idx] = slides[idx].replace(/(:::\s*\{)([^}]*\.editable[^}]*)(\}\n[\s\S]*?\n:::)/g, (full, open, attrs, rest) => {
+      slides[idx] = slides[idx].replace(/(:::\s*\{)([^}]*\.column\b[^}]*)(\}\n[\s\S]*?\n:::)/g, (full, open, attrs, rest) => {
         if (c++ !== selectedItem.index) return full;
-        if (/\.fragment/.test(attrs)) {
+        if (/\.fragment\b/.test(attrs)) {
           const cleaned = attrs.replace(/\.fragment\b/g, "").replace(/\.fade-in-then-semi-out\b/g, "").replace(/\s+/g, " ").trim();
           return `${open}${cleaned}${rest}`;
         }
         return `${open}.fragment .fade-in-then-semi-out ${attrs.trim()}${rest}`;
       });
+    } else if (selectedItem.type === "fenceddiv") {
+      slides[idx] = replaceNthStandaloneDiv(slides[idx], selectedItem.index, ({ openAttrs, inner, closeLine }) => {
+        const innerAttrs = openAttrs.replace(/^\{|\}$/g, "").trim();
+        if (/\.fragment\b/.test(innerAttrs)) {
+          const cleaned = innerAttrs.replace(/\.fragment\b/g, "").replace(/\.fade-in-then-semi-out\b/g, "").replace(/\s+/g, " ").trim();
+          return cleaned ? `::: {${cleaned}}\n${inner}\n${closeLine}` : inner;
+        }
+        return `::: {.fragment .fade-in-then-semi-out ${innerAttrs}}\n${inner}\n${closeLine}`;
+      });
+    } else if (selectedItem.type === "paragraph" && selectedItem.el) {
+      const pMd = domToMarkdown(selectedItem.el);
+      slides[idx] = replaceNthTopParagraph(slides[idx], selectedItem.index, `::: {.fragment .fade-in-then-semi-out}\n${pMd}\n:::`);
     } else if (selectedItem.type === "rawlist" && selectedItem.el) {
-      const fragParent = selectedItem.el.closest(".fragment");
       const listMd = domToMarkdown(selectedItem.el);
-      if (fragParent) {
-        const escaped = listMd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        slides[idx] = slides[idx].replace(new RegExp(`:::\\s*\\{[^}]*\\.fragment[^}]*\\}\\n(${escaped})\\n:::`, "m"), "$1");
-      } else {
-        slides[idx] = replaceNthRawList(slides[idx], selectedItem.index, `::: {.fragment .fade-in-then-semi-out}\n${listMd}\n:::`);
-      }
+      slides[idx] = replaceNthRawList(slides[idx], selectedItem.index, `::: {.fragment .fade-in-then-semi-out}\n${listMd}\n:::`);
     }
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
   };
@@ -498,7 +606,9 @@ export function createSlideEditorController({
       }
       .reveal { left: 0 !important; width: 100% !important; }
       .reveal .slides section .fragment { opacity: 1 !important; visibility: visible !important; }
-      .reveal .slides section .editable:hover,
+      .reveal .slides section .column:hover,
+      .reveal .slides section .studio-fenced-div:hover,
+      .reveal .slides section .studio-top-para:hover,
       .reveal .slides section .studio-raw-list:hover,
       .reveal .slides section .callout-body:hover,
       .reveal .slides section h1:hover,
@@ -561,24 +671,24 @@ export function createSlideEditorController({
         }
       }
 
-      Array.from(sec.querySelectorAll(".editable")).forEach((block, blockIdx) => {
-        block.contentEditable = "true";
-        if (block.dataset.qpsBound) return;
-        block.dataset.qpsBound = "1";
-        block.addEventListener("focus", () => { selectedItem = { type: "editable", index: blockIdx, el: block }; });
-        block.addEventListener("keydown", (e) => {
+      Array.from(sec.querySelectorAll(".columns > .column")).forEach((colEl, colIdx) => {
+        colEl.contentEditable = "true";
+        if (colEl.dataset.qpsBound) return;
+        colEl.dataset.qpsBound = "1";
+        colEl.addEventListener("focus", () => { selectedItem = { type: "column", index: colIdx, el: colEl }; });
+        colEl.addEventListener("keydown", (e) => {
           if (e.key === "Tab") {
             e.preventDefault();
             doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
           }
         });
-        block.addEventListener("blur", async () => {
-          const newMd = domToMarkdown(block);
+        colEl.addEventListener("blur", async () => {
+          const newMd = domToMarkdown(colEl);
           const { frontmatter, slides } = splitSlides(getQmd());
           if (!slides[slideIdx]) return;
           let counter = 0;
-          const nextSlide = slides[slideIdx].replace(/(:::\s*\{[^}]*\.editable[^}]*\}\n)([\s\S]*?)(\n:::)/g, (full, openTag, _old, closeTag) => {
-            return counter++ === blockIdx ? `${openTag}${newMd}${closeTag}` : full;
+          const nextSlide = slides[slideIdx].replace(/(:::\s*\{[^}]*\.column\b[^}]*\}\n)([\s\S]*?)(\n:::)/g, (full, openTag, _old, closeTag) => {
+            return counter++ === colIdx ? `${openTag}${newMd}${closeTag}` : full;
           });
           if (nextSlide !== slides[slideIdx]) {
             slides[slideIdx] = nextSlide;
@@ -587,9 +697,68 @@ export function createSlideEditorController({
         });
       });
 
-      const rawLists = Array.from(sec.querySelectorAll("ul, ol")).filter(
-        (list) => !list.closest(".editable") && !list.closest(".callout") && !list.closest(".cell") && !list.parentElement.closest("ul, ol")
+      const standaloneDivs = Array.from(sec.querySelectorAll(":scope > div")).filter(
+        (d) =>
+          !d.classList.contains("columns") &&
+          !d.classList.contains("callout") &&
+          !d.classList.contains("cell") &&
+          !d.classList.contains("sourceCode") &&
+          !d.classList.contains("quarto-figure") &&
+          !d.querySelector(".mermaid, svg[id^='mermaid']")
       );
+      standaloneDivs.forEach((divEl, divIdx) => {
+        divEl.classList.add("studio-fenced-div");
+        divEl.contentEditable = "true";
+        if (divEl.dataset.qpsBound) return;
+        divEl.dataset.qpsBound = "1";
+        divEl.addEventListener("focus", () => { selectedItem = { type: "fenceddiv", index: divIdx, el: divEl }; });
+        divEl.addEventListener("keydown", (e) => {
+          if (e.key === "Tab") {
+            e.preventDefault();
+            doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
+          }
+        });
+        divEl.addEventListener("blur", async () => {
+          const newMd = domToMarkdown(divEl);
+          const { frontmatter, slides } = splitSlides(getQmd());
+          if (!slides[slideIdx]) return;
+          const nextSlide = replaceNthStandaloneDiv(slides[slideIdx], divIdx, ({ openLine, closeLine }) => `${openLine}\n${newMd}\n${closeLine}`);
+          if (nextSlide !== slides[slideIdx]) {
+            slides[slideIdx] = nextSlide;
+            await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+          }
+        });
+      });
+
+      const topParas = Array.from(sec.querySelectorAll(":scope > p, :scope > blockquote")).filter(
+        (el) => !el.querySelector("img") && el.textContent.trim() !== ""
+      );
+      topParas.forEach((pEl, pIdx) => {
+        pEl.classList.add("studio-top-para");
+        pEl.contentEditable = "true";
+        if (pEl.dataset.qpsBound) return;
+        pEl.dataset.qpsBound = "1";
+        pEl.addEventListener("focus", () => { selectedItem = { type: "paragraph", index: pIdx, el: pEl }; });
+        pEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            doc.execCommand("insertLineBreak");
+          }
+        });
+        pEl.addEventListener("blur", async () => {
+          const rawMd = domToMarkdown(pEl);
+          const newMd = pEl.tagName.toLowerCase() === "p" ? rawMd.replace(/\n+/g, "\n\n") : rawMd;
+          const { frontmatter, slides } = splitSlides(getQmd());
+          if (!slides[slideIdx]) return;
+          const nextSlide = replaceNthTopParagraph(slides[slideIdx], pIdx, newMd);
+          if (nextSlide !== slides[slideIdx]) {
+            slides[slideIdx] = nextSlide;
+            await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+          }
+        });
+      });
+
+      const rawLists = Array.from(sec.querySelectorAll(":scope > ul, :scope > ol"));
       rawLists.forEach((listEl, listIdx) => {
         listEl.classList.add("studio-raw-list");
         listEl.contentEditable = "true";
@@ -707,10 +876,10 @@ export function createSlideEditorController({
     dock.appendChild(slideSelect);
 
     const dockActions = [
-      { label: "+ Text", fn: () => insertIntoCurrentSlide("::: {.editable}\nNew text block\n:::") },
-      { label: "+ Bullets", fn: () => insertIntoCurrentSlide("::: {.editable}\n- First item\n- Second item\n:::") },
+      { label: "+ Text", fn: () => insertIntoCurrentSlide("New text block") },
+      { label: "+ Bullets", fn: () => insertIntoCurrentSlide("- First item\n- Second item") },
       { label: "+ Callout", fn: () => insertIntoCurrentSlide('::: {.callout-note icon="false"}\n- **Key note:** Click to edit\n:::') },
-      { label: "+ 2 Columns", fn: () => insertIntoCurrentSlide(':::: {.columns}\n::: {.column width="50%" .editable}\n- Left point\n:::\n::: {.column width="50%" .editable}\n- Right point\n:::\n::::') },
+      { label: "+ 2 Columns", fn: () => insertIntoCurrentSlide(':::: {.columns}\n::: {.column width="50%"}\n- Left point\n:::\n::: {.column width="50%"}\n- Right point\n:::\n::::') },
       { label: "+ Image", fn: () => imgInput.click() },
       { label: "+ Diagram", fn: () => mermaid.insertDefault() },
       { label: "+ R Chunk", fn: () => insertIntoCurrentSlide("```{r}\n#| echo: false\nplot(cars)\n```") },
