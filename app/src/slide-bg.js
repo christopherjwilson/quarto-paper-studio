@@ -64,8 +64,8 @@ export function createSlideBg(ctx) {
     else if (curGrad || imgIsGrad) {
       const gradVal = curGrad || curImg;
       state.mode = "gradient";
-      state.gradRaw = curGrad;
-      const g = parseGradient(curGrad);
+      state.gradRaw = gradVal;
+      const g = parseGradient(gradVal);
       state.gradAngle = g.angle;
       state.gradC1 = g.c1;
       state.gradC2 = g.c2;
@@ -232,13 +232,39 @@ export function createSlideBg(ctx) {
     dialog.querySelector("#sbg-cancel").onclick = closeModal;
     overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
 
+    const applyLivePreviewBg = (bgAttrs, isClear) => {
+      try {
+        const frame = document.getElementById("preview-frame");
+        const fdoc = frame?.contentDocument;
+        if (!fdoc) return;
+        const bgEl =
+          fdoc.querySelector(".reveal .backgrounds .slide-background.present .slide-background-content") ||
+          fdoc.querySelector(".reveal .backgrounds .slide-background.present");
+        if (!bgEl) return;
+        bgEl.style.background = "";
+        bgEl.style.backgroundColor = "";
+        bgEl.style.backgroundImage = "";
+        bgEl.style.opacity = "";
+        if (isClear) return;
+        if (bgAttrs["background-gradient"]) {
+          bgEl.style.background = bgAttrs["background-gradient"];
+        } else if (bgAttrs["background-color"]) {
+          bgEl.style.backgroundColor = bgAttrs["background-color"];
+        } else if (bgAttrs["background-image"]) {
+          bgEl.style.backgroundImage = `url("${bgAttrs["background-image"]}")`;
+          bgEl.style.backgroundSize = bgAttrs["background-size"] || "cover";
+          if (bgAttrs["background-opacity"]) bgEl.style.opacity = bgAttrs["background-opacity"];
+        }
+      } catch {}
+    };
+
     const persistBackground = async (clearAll = false) => {
       const attrs = {};
       if (!clearAll) {
         if (state.mode === "color" && state.color) attrs["background-color"] = state.color;
         else if (state.mode === "gradient") {
           const g = state.gradRaw || `linear-gradient(${state.gradAngle}deg, ${state.gradC1}, ${state.gradC2})`;
-          if (g) attrs["background-image"] = g;
+          if (g) attrs["background-gradient"] = g;
         } else if (state.mode === "image" && state.imgUrl) {
           attrs["background-image"] = state.imgUrl;
           if (parseFloat(state.opacity) < 1) attrs["background-opacity"] = state.opacity;
@@ -250,6 +276,7 @@ export function createSlideBg(ctx) {
         }
       }
 
+      applyLivePreviewBg(attrs, clearAll);
       const freshQmd = ctx.getQmd();
       if (onTitleSlide) {
         const fmMatch = freshQmd.match(/^---\r?\n([\s\S]*?)\r?\n---([\s\S]*)$/);
