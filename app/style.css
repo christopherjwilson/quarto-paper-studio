@@ -615,6 +615,12 @@ body.mode-edit .cm-content {
   background: var(--math-bg, #effaf1);
 }
 
+.cm-lp-link {
+  color: var(--accent, #0969da);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .cm-lp-quote-line {
   border-left-color: var(--border, #d0d7de);
   color: var(--muted, #57606a);

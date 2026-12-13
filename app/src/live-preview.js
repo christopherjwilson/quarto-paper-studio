@@ -18,6 +18,7 @@ const codeMark = Decoration.mark({ class: "cm-lp-code" });
 const citeMark = Decoration.mark({ class: "cm-lp-cite" });
 const xrefMark = Decoration.mark({ class: "cm-lp-xref" });
 const mathMark = Decoration.mark({ class: "cm-lp-math" });
+const linkMark = Decoration.mark({ class: "cm-lp-link" });
 
 const fenceLineDeco = Decoration.line({ class: "cm-lp-fence-line" });
 const yamlLineDeco = Decoration.line({ class: "cm-lp-yaml-line" });
@@ -118,6 +119,25 @@ function buildDecorations(view) {
             if (node.from + openTicks < node.to - closeTicks) {
               items.push({ from: node.from, to: node.from + openTicks, deco: hiddenMark });
               items.push({ from: node.to - closeTicks, to: node.to, deco: hiddenMark });
+            }
+          }
+          return;
+        }
+
+        if (name === "Link") {
+          const raw = doc.sliceString(node.from, node.to);
+          if (/^\[[^\]]*@/.test(raw)) return;
+          items.push({ from: node.from, to: node.to, deco: linkMark });
+          if (!active) {
+            const child = node.node.cursor();
+            if (child.firstChild()) {
+              do {
+                if (child.name === "LinkMark" || child.name === "URL" || child.name === "LinkTitle") {
+                  if (child.from < child.to) {
+                    items.push({ from: child.from, to: child.to, deco: hiddenMark });
+                  }
+                }
+              } while (child.nextSibling());
             }
           }
           return;
