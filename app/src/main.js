@@ -1926,3 +1926,156 @@ if (saveBtn) {
     }
   });
 })();
+
+// Emergency Raw Quarto Source Viewer & Recovery Modal
+(function initEmergencySourceModal() {
+  const trigger = document.getElementById("btn-emergency-source");
+  if (!trigger) return;
+
+  trigger.addEventListener("click", async () => {
+    document.getElementById("view-menu")?.classList.add("hidden");
+
+    const existing = document.getElementById("qps-emergency-source-modal");
+    if (existing) existing.remove();
+
+    const liveText = typeof view !== "undefined" && view ? view.state.doc.toString() : (typeof savedContent === "string" ? savedContent : "");
+    let diskText = liveText;
+    let docPath = "";
+    let fetchError = "";
+
+    try {
+      const res = await fetch(`${API_BASE}/qmd`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.content === "string") diskText = data.content;
+        if (typeof data.path === "string") docPath = data.path;
+      } else {
+        fetchError = `Disk read returned HTTP ${res.status}`;
+      }
+    } catch (err) {
+      fetchError = err?.message || "Could not reach /qmd endpoint";
+    }
+
+    const differs = diskText !== liveText;
+    const overlay = document.createElement("div");
+    overlay.id = "qps-emergency-source-modal";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:20px;";
+
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:min(960px,96vw);height:min(84vh,820px);background:#16161d;color:#f3f4f6;border:1px solid #333544;border-radius:10px;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.6);overflow:hidden;font-family:system-ui,-apple-system,sans-serif;";
+
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#1e1e28;border-bottom:1px solid #2e303e;gap:12px;">
+        <div>
+          <div style="font-weight:700;font-size:15px;">Raw Quarto Source (.qmd)</div>
+          <div id="qps-es-meta" style="font-size:12px;color:#9ca3af;margin-top:2px;"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="qps-es-src-live" style="background:#2563eb;color:#fff;border:1px solid #3b82f6;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;font-weight:600;">Editor Buffer</button>
+          <button type="button" id="qps-es-src-disk" style="background:#262633;color:#e5e7eb;border:1px solid #3f4152;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Disk Copy${differs ? " (Differs)" : ""}</button>
+          <button type="button" id="qps-es-close" style="background:#262633;color:#e5e7eb;border:1px solid #3f4152;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Close (Esc)</button>
+        </div>
+      </div>
+      <textarea id="qps-es-textarea" spellcheck="false" style="flex:1;width:100%;box-sizing:border-box;background:#0f1015;color:#e5e7eb;border:none;padding:14px 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;line-height:1.5;resize:none;outline:none;"></textarea>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#1e1e28;border-top:1px solid #2e303e;gap:10px;flex-wrap:wrap;">
+        <span id="qps-es-status" style="font-size:12px;color:${fetchError ? "#fca5a5" : "#9ca3af"};">${fetchError || (differs ? "Notice: Unsaved editor buffer differs from disk file." : "Buffer matches disk file.")}</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="qps-es-copy" style="background:#262633;color:#f3f4f6;border:1px solid #3f4152;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;">Copy All</button>
+          <button type="button" id="qps-es-download" style="background:#262633;color:#f3f4f6;border:1px solid #3f4152;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;">Download .qmd Backup</button>
+          <button type="button" id="qps-es-save" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;">Force Save to Disk</button>
+        </div>
+      </div>
+    `;
+
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    const ta = panel.querySelector("#qps-es-textarea");
+    const meta = panel.querySelector("#qps-es-meta");
+    const statusEl = panel.querySelector("#qps-es-status");
+    const btnLive = panel.querySelector("#qps-es-src-live");
+    const btnDisk = panel.querySelector("#qps-es-src-disk");
+
+    const updateMeta = (label) => {
+      const val = ta.value || "";
+      const lineCount = val ? val.split(/\r?\n/).length : 0;
+      meta.textContent = `${docPath || "Active buffer"} | Viewing: ${label} | ${lineCount} lines, ${val.length} chars`;
+    };
+
+    ta.value = liveText;
+    updateMeta("Editor Buffer");
+
+    btnLive.onclick = () => {
+      ta.value = liveText;
+      btnLive.style.background = "#2563eb";
+      btnDisk.style.background = "#262633";
+      updateMeta("Editor Buffer");
+    };
+
+    btnDisk.onclick = () => {
+      ta.value = diskText;
+      btnDisk.style.background = "#2563eb";
+      btnLive.style.background = "#262633";
+      updateMeta("Disk Copy");
+    };
+
+    panel.querySelector("#qps-es-copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(ta.value);
+        statusEl.style.color = "#86efac";
+        statusEl.textContent = "Copied full .qmd source to clipboard.";
+      } catch {
+        ta.select();
+        document.execCommand("copy");
+        statusEl.style.color = "#86efac";
+        statusEl.textContent = "Copied full .qmd source to clipboard.";
+      }
+    };
+
+    panel.querySelector("#qps-es-download").onclick = () => {
+      const baseName = docPath ? docPath.split(/[\\/]/).pop().replace(/\.qmd$/i, "") : "emergency-backup";
+      const blob = new Blob([ta.value], { type: "text/markdown;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${baseName}-backup.qmd`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      statusEl.style.color = "#86efac";
+      statusEl.textContent = `Downloaded ${baseName}-backup.qmd`;
+    };
+
+    panel.querySelector("#qps-es-save").onclick = async () => {
+      const nextContent = ta.value;
+      try {
+        const res = await fetch(`${API_BASE}/save`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: nextContent })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        diskText = nextContent;
+        if (typeof savedContent !== "undefined") savedContent = nextContent;
+        if (typeof view !== "undefined" && view) {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextContent } });
+        }
+        statusEl.style.color = "#86efac";
+        statusEl.textContent = "Force-saved raw source to disk and synced editor buffer.";
+      } catch (err) {
+        statusEl.style.color = "#fca5a5";
+        statusEl.textContent = `Save failed: ${err?.message || "Unknown error"}`;
+      }
+    };
+
+    const closeModal = () => {
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") closeModal();
+    };
+    document.addEventListener("keydown", onKey);
+    panel.querySelector("#qps-es-close").onclick = closeModal;
+    overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
+  });
+})();
+
