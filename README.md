@@ -12,7 +12,7 @@ Local browser-based editor for Quarto manuscripts (`.qmd`) and Reveal.js slide d
 ## Quick Start
 
 ```bash
-git clone https://github.com/<your-username>/quarto-paper-studio.git
+git clone https://github.com/christopherjwilson/quarto-paper-studio.git
 cd quarto-paper-studio
 npm install
 npm start
