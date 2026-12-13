@@ -2,7 +2,7 @@
 
 A local browser-based editor for Quarto manuscripts (`.qmd`) and Reveal.js slide decks, combining source editing, live preview, visual slide layout tools, and an interactive Mermaid diagram designer.
 
-> **Note on Authorship and Scope:** This application was built for my own personal academic and writing workflows and was coded entirely with AI assistance. (My other repositories contain code which were written by me (and are probably worse and less reliable, but it's worth being clear). This app is shared as-is without formal maintenance guarantees.
+> **Note on Authorship and Scope:** This application was built for my own personal academic and writing workflows and was coded entirely with AI assistance. My other repositories contain code which were written by me (and are probably worse and less reliable, but it's worth being clear). This app is shared as-is without formal maintenance guarantees.
 
 I work on a linux fodora laptop with R and Quarto installed.
 
