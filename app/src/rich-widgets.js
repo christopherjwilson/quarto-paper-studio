@@ -139,6 +139,55 @@ class SlideDivWidget extends WidgetType {
   }
 }
 
+class ImageBlockWidget extends WidgetType {
+  constructor(alt, src, attrs, pos) {
+    super();
+    this.alt = alt;
+    this.src = src;
+    this.attrs = attrs;
+    this.pos = pos;
+  }
+  eq(other) {
+    return other.alt === this.alt && other.src === this.src && other.attrs === this.attrs && other.pos === this.pos;
+  }
+  toDOM(view) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-rich-image-card";
+    wrap.title = "Click to edit image Markdown";
+
+    const resolvedSrc = /^(?:https?:|data:|\/)/i.test(this.src)
+      ? this.src
+      : `/preview/${this.src.replace(/^\.?\//, "")}`;
+
+    const img = document.createElement("img");
+    img.className = "cm-rich-image-preview";
+    img.src = resolvedSrc;
+    img.alt = this.alt || this.src;
+    wrap.appendChild(img);
+
+    const meta = document.createElement("div");
+    meta.className = "cm-rich-image-meta";
+    const label = this.alt ? `${this.alt} (${this.src})` : this.src;
+    meta.textContent = this.attrs ? `${label} · {${this.attrs}}` : label;
+    wrap.appendChild(meta);
+
+    img.onerror = () => {
+      img.style.display = "none";
+      meta.textContent = `Missing image: ${this.src}`;
+    };
+
+    wrap.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
+      view.focus();
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 class ColumnsLayoutWidget extends WidgetType {
   constructor(columns, pos) {
     super();
@@ -911,6 +960,20 @@ function buildBlockWidgets(state) {
           to,
           Decoration.replace({ widget: new MathWidget(singleMath[1].trim(), true, from, (singleMath[2] || "").trim()), block: true })
         );
+      }
+      lineNo++;
+      continue;
+    }
+
+    const imgMatch = text.match(/^!\[([^\]]*)\]\(([^)\s]+)\)(?:\s*\{([^}]*)\})?$/);
+    if (imgMatch) {
+      const from = line.from;
+      const to = line.to;
+      if (!selectionOverlaps(sel, from, to)) {
+        const alt = (imgMatch[1] || "").trim();
+        const src = (imgMatch[2] || "").trim();
+        const attrs = (imgMatch[3] || "").trim();
+        builder.add(from, to, Decoration.replace({ widget: new ImageBlockWidget(alt, src, attrs, from), block: true }));
       }
       lineNo++;
       continue;

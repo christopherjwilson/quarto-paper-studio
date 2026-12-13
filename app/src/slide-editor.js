@@ -4,6 +4,7 @@
 import { createSlideMermaid } from "./slide-mermaid.js";
 import { createSlideBg } from "./slide-bg.js";
 import { createSlideTheme } from "./slide-theme.js";
+import { createSlideNotes } from "./slide-notes.js";
 import { createSlideImageController } from "./slide-image.js";
 
 export function isRevealJsDocument(qmdText) {
@@ -37,9 +38,14 @@ export function createSlideEditorController({
     const slides = [];
     let current = [];
     let inFence = false;
+    let divDepth = 0;
     for (const line of lines) {
       if (/^\s*```/.test(line)) inFence = !inFence;
-      if (!inFence && /^#{1,2}\s+/.test(line) && current.length > 0) {
+      if (!inFence) {
+        if (/^\s*:{3,}\s*(?:\{|\S)/.test(line)) divDepth++;
+        else if (/^\s*:{3,}\s*$/.test(line)) divDepth = Math.max(0, divDepth - 1);
+      }
+      if (!inFence && divDepth === 0 && /^#{1,2}\s+/.test(line) && current.length > 0) {
         slides.push(current.join("\n").trimEnd());
         current = [line];
       } else {
@@ -172,12 +178,14 @@ export function createSlideEditorController({
     getDeck,
     hasYamlTitle,
     getActiveContentSlideIndex,
-    insertIntoCurrentSlide
+    insertIntoCurrentSlide,
+    appAlert
   };
 
   const mermaid = createSlideMermaid(sharedCtx);
   const slideBg = createSlideBg(sharedCtx);
   const slideTheme = createSlideTheme(sharedCtx);
+  const slideNotes = createSlideNotes(sharedCtx);
   const slideImages = createSlideImageController(sharedCtx);
 
   const inlineHtmlToMd = (node) => {
@@ -457,6 +465,17 @@ export function createSlideEditorController({
       title.textContent = (h ? h.innerText : "").trim() || (sec.id === "title-slide" ? "Title Slide" : `Slide ${idx + 1}`);
 
       card.append(num, title);
+      if (sec.querySelector("aside.notes")) {
+        const noteTag = document.createElement("span");
+        noteTag.textContent = "Notes";
+        noteTag.style.fontSize = "10px";
+        noteTag.style.padding = "1px 5px";
+        noteTag.style.borderRadius = "4px";
+        noteTag.style.border = "1px solid var(--border, #d0d7de)";
+        noteTag.style.marginLeft = "auto";
+        noteTag.style.opacity = "0.8";
+        card.appendChild(noteTag);
+      }
       card.onclick = () => {
         if (deck && typeof deck.getIndices === "function") {
           const indices = deck.getIndices(sec);
@@ -698,6 +717,7 @@ export function createSlideEditorController({
       { label: "Delete Item", danger: true, fn: deleteSelectedBlock },
       { label: "Delete Slide", danger: true, fn: deleteCurrentSlide },
       { label: "Slide Bg", fn: () => slideBg.openEditor() },
+      { label: "Notes", fn: () => slideNotes.openEditor() },
       { label: "Theme", accent: true, fn: () => slideTheme.openEditor() }
     ];
 
