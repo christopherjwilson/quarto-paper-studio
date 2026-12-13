@@ -1,0 +1,259 @@
+// app/src/slide-image.js
+// Native drag-to-move and corner-resize gizmo for images inside the Slide Editor iframe.
+
+export function createSlideImageController(ctx) {
+  let activeImg = null;
+  let activeSlideIdx = -1;
+  let activeImgIdx = -1;
+  let gizmoEl = null;
+
+  const replaceNthImageInSlide = (slideSource, targetIdx, replacerFn) => {
+    const lines = slideSource.split("\n");
+    let inFence = false;
+    let count = 0;
+    const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)(\{[^}]*\})?/g;
+
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*```/.test(lines[i])) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+
+      lines[i] = lines[i].replace(imgRegex, (full, alt, src, attrBlock = "") => {
+        if (count++ !== targetIdx) return full;
+        return replacerFn(full, alt, src, attrBlock);
+      });
+    }
+    return lines.join("\n");
+  };
+
+  const mergeAbsoluteAttrs = (existingAttrBlock, { top, left, width }) => {
+    const inner = existingAttrBlock
+      ? existingAttrBlock.replace(/^\{|\}$/g, "").trim()
+      : "";
+    const cleaned = inner
+      .replace(/(?:^|\s)\.absolute\b/g, " ")
+      .replace(/(?:^|\s)(?:top|left|width|height)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s}]+)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const extra = cleaned ? ` ${cleaned}` : "";
+    return `{.absolute top="${Math.round(top)}" left="${Math.round(left)}" width="${Math.round(width)}"${extra}}`;
+  };
+
+  const persistImageGeometry = async (slideIdx, imgIdx, geom) => {
+    const { frontmatter, slides } = ctx.splitSlides(ctx.getQmd());
+    if (!slides[slideIdx]) return;
+    const nextSlide = replaceNthImageInSlide(slides[slideIdx], imgIdx, (_full, alt, src, attrBlock) => {
+      const nextAttrs = mergeAbsoluteAttrs(attrBlock, geom);
+      return `![${alt}](${src})${nextAttrs}`;
+    });
+    if (nextSlide !== slides[slideIdx]) {
+      slides[slideIdx] = nextSlide;
+      await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+    }
+  };
+
+  const deleteImageAt = async (slideIdx, imgIdx) => {
+    const { frontmatter, slides } = ctx.splitSlides(ctx.getQmd());
+    if (!slides[slideIdx]) return false;
+    const nextSlide = replaceNthImageInSlide(slides[slideIdx], imgIdx, () => "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (nextSlide !== slides[slideIdx]) {
+      slides[slideIdx] = nextSlide;
+      hideGizmo();
+      await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+      return true;
+    }
+    return false;
+  };
+
+  const hideGizmo = () => {
+    if (gizmoEl) {
+      gizmoEl.remove();
+      gizmoEl = null;
+    }
+    activeImg = null;
+    activeSlideIdx = -1;
+    activeImgIdx = -1;
+  };
+
+  const getRevealScale = (doc) => {
+    const slidesEl = doc.querySelector(".reveal .slides");
+    if (!slidesEl || !slidesEl.offsetWidth) return 1;
+    const rect = slidesEl.getBoundingClientRect();
+    return rect.width / slidesEl.offsetWidth || 1;
+  };
+
+  const syncGizmoPosition = (doc) => {
+    if (!gizmoEl || !activeImg || !doc.body.contains(activeImg)) {
+      hideGizmo();
+      return;
+    }
+    const rect = activeImg.getBoundingClientRect();
+    gizmoEl.style.left = `${rect.left}px`;
+    gizmoEl.style.top = `${rect.top}px`;
+    gizmoEl.style.width = `${Math.max(16, rect.width)}px`;
+    gizmoEl.style.height = `${Math.max(16, rect.height)}px`;
+  };
+
+  const ensureImgStyledForDrag = (img, doc) => {
+    const sec = img.closest("section");
+    if (!sec) return { left: 0, top: 0, width: img.offsetWidth || 300, scale: 1 };
+    const scale = getRevealScale(doc);
+    const secRect = sec.getBoundingClientRect();
+    const imgRect = img.getBoundingClientRect();
+
+    const left = Math.round((imgRect.left - secRect.left) / scale);
+    const top = Math.round((imgRect.top - secRect.top) / scale);
+    const width = Math.max(40, Math.round(imgRect.width / scale));
+
+    img.style.position = "absolute";
+    img.style.left = `${left}px`;
+    img.style.top = `${top}px`;
+    img.style.width = `${width}px`;
+    img.style.height = "auto";
+    img.style.maxWidth = "none";
+    img.style.maxHeight = "none";
+    img.style.margin = "0";
+    return { left, top, width, scale };
+  };
+
+  const selectImage = (doc, img, slideIdx, imgIdx, onSelect) => {
+    activeImg = img;
+    activeSlideIdx = slideIdx;
+    activeImgIdx = imgIdx;
+    if (typeof onSelect === "function") {
+      onSelect({ type: "image", slideIdx, index: imgIdx, el: img });
+    }
+
+    if (gizmoEl) gizmoEl.remove();
+    gizmoEl = doc.createElement("div");
+    gizmoEl.id = "qps-native-img-gizmo";
+    Object.assign(gizmoEl.style, {
+      position: "fixed",
+      border: "2px solid #2563eb",
+      boxSizing: "border-box",
+      cursor: "move",
+      zIndex: "9999",
+      userSelect: "none",
+      background: "rgba(37, 99, 235, 0.04)"
+    });
+
+    const badge = doc.createElement("div");
+    Object.assign(badge.style, {
+      position: "absolute",
+      top: "-22px",
+      left: "0",
+      background: "#2563eb",
+      color: "#fff",
+      fontSize: "11px",
+      fontFamily: "system-ui, sans-serif",
+      padding: "1px 6px",
+      borderRadius: "4px",
+      whiteSpace: "nowrap",
+      pointerEvents: "none"
+    });
+    badge.textContent = "Drag to move · Corner to resize";
+
+    const handle = doc.createElement("div");
+    Object.assign(handle.style, {
+      position: "absolute",
+      right: "-6px",
+      bottom: "-6px",
+      width: "12px",
+      height: "12px",
+      background: "#2563eb",
+      border: "2px solid #ffffff",
+      borderRadius: "2px",
+      cursor: "nwse-resize",
+      boxShadow: "0 1px 3px rgba(0,0,0,0.3)"
+    });
+
+    gizmoEl.append(badge, handle);
+    doc.body.appendChild(gizmoEl);
+    syncGizmoPosition(doc);
+
+    // Drag to move
+    gizmoEl.addEventListener("pointerdown", (e) => {
+      if (e.target === handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const start = ensureImgStyledForDrag(img, doc);
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let curLeft = start.left;
+      let curTop = start.top;
+
+      const onMove = (ev) => {
+        curLeft = Math.round(start.left + (ev.clientX - startX) / start.scale);
+        curTop = Math.round(start.top + (ev.clientY - startY) / start.scale);
+        img.style.left = `${curLeft}px`;
+        img.style.top = `${curTop}px`;
+        badge.textContent = `left: ${curLeft}px · top: ${curTop}px · width: ${start.width}px`;
+        syncGizmoPosition(doc);
+      };
+
+      const onUp = async () => {
+        doc.removeEventListener("pointermove", onMove);
+        doc.removeEventListener("pointerup", onUp);
+        await persistImageGeometry(slideIdx, imgIdx, { top: curTop, left: curLeft, width: start.width });
+      };
+
+      doc.addEventListener("pointermove", onMove);
+      doc.addEventListener("pointerup", onUp);
+    });
+
+    // Corner handle to scale proportionally
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const start = ensureImgStyledForDrag(img, doc);
+      const startX = e.clientX;
+      let curWidth = start.width;
+
+      const onMove = (ev) => {
+        curWidth = Math.max(40, Math.round(start.width + (ev.clientX - startX) / start.scale));
+        img.style.width = `${curWidth}px`;
+        badge.textContent = `width: ${curWidth}px (top: ${start.top}px, left: ${start.left}px)`;
+        syncGizmoPosition(doc);
+      };
+
+      const onUp = async () => {
+        doc.removeEventListener("pointermove", onMove);
+        doc.removeEventListener("pointerup", onUp);
+        await persistImageGeometry(slideIdx, imgIdx, { top: start.top, left: start.left, width: curWidth });
+      };
+
+      doc.addEventListener("pointermove", onMove);
+      doc.addEventListener("pointerup", onUp);
+    });
+  };
+
+  const bindSection = (sec, doc, slideIdx, onSelect) => {
+    if (!doc.__qpsImgOutsideBound) {
+      doc.__qpsImgOutsideBound = true;
+      doc.addEventListener("pointerdown", (e) => {
+        if (gizmoEl && gizmoEl.contains(e.target)) return;
+        if (e.target && e.target.tagName === "IMG" && e.target.closest(".reveal .slides section")) return;
+        hideGizmo();
+      });
+    }
+
+    const imgs = Array.from(sec.querySelectorAll("img")).filter((img) => !img.closest(".mermaid"));
+    imgs.forEach((img, imgIdx) => {
+      img.style.cursor = "move";
+      img.setAttribute("draggable", "false");
+      if (img.dataset.qpsImgBound) return;
+      img.dataset.qpsImgBound = "1";
+      img.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectImage(doc, img, slideIdx, imgIdx, onSelect);
+      });
+    });
+  };
+
+  return { bindSection, hideGizmo, deleteImageAt };
+}

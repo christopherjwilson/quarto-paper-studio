@@ -4,6 +4,7 @@
 import { createSlideMermaid } from "./slide-mermaid.js";
 import { createSlideBg } from "./slide-bg.js";
 import { createSlideTheme } from "./slide-theme.js";
+import { createSlideImageController } from "./slide-image.js";
 
 export function isRevealJsDocument(qmdText) {
   const fmMatch = String(qmdText || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -175,6 +176,7 @@ export function createSlideEditorController({
   const mermaid = createSlideMermaid(sharedCtx);
   const slideBg = createSlideBg(sharedCtx);
   const slideTheme = createSlideTheme(sharedCtx);
+  const slideImages = createSlideImageController(sharedCtx);
 
   const inlineHtmlToMd = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent;
@@ -308,7 +310,7 @@ export function createSlideEditorController({
 
   const deleteSelectedBlock = async () => {
     if (!selectedItem) {
-      await appAlert({ title: "No Block Selected", message: "Click inside a text block, list, or callout on a slide first." });
+      await appAlert({ title: "No Block Selected", message: "Click an image, text block, list, or callout on a slide first." });
       return;
     }
     const { frontmatter, slides } = splitSlides(getQmd());
@@ -331,6 +333,10 @@ export function createSlideEditorController({
     } else if (selectedItem.type === "callout") {
       let c = 0;
       slides[idx] = slides[idx].replace(/:::\s*\{[^}]*\.callout[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === selectedItem.index ? "" : f)).trim();
+    } else if (selectedItem.type === "image") {
+      await slideImages.deleteImageAt(idx, selectedItem.index);
+      selectedItem = null;
+      return;
     }
     selectedItem = null;
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
@@ -475,7 +481,8 @@ export function createSlideEditorController({
       .reveal .slides section .studio-raw-list:hover,
       .reveal .slides section .callout-body:hover,
       .reveal .slides section h1:hover,
-      .reveal .slides section h2:hover { outline: 1px dashed rgba(37, 99, 235, 0.55); border-radius: 4px; }
+      .reveal .slides section h2:hover,
+      .reveal .slides section img:hover { outline: 1px dashed rgba(37, 99, 235, 0.55); border-radius: 4px; }
       .reveal .slides section [contenteditable="true"]:focus { outline: 2px solid #2563eb !important; background: rgba(37,99,235,0.04); }
     `;
     doc.head.appendChild(st);
@@ -602,6 +609,7 @@ export function createSlideEditorController({
       });
 
       mermaid.bindSection(sec, previewFrame, slideIdx);
+      slideImages.bindSection(sec, doc, slideIdx, (item) => { selectedItem = item; });
     });
 
     const deck = getDeck();
@@ -610,6 +618,7 @@ export function createSlideEditorController({
       deck.on("slidechanged", () => {
         selectedItem = null;
         mermaid.hideOverlayBar();
+        slideImages.hideGizmo();
         captureSlideRestore();
         buildSlideThumbnails();
         bindIframeSlideEditors();
@@ -714,6 +723,7 @@ export function createSlideEditorController({
       setTimeout(bindIframeSlideEditors, 150);
     } else {
       mermaid.hideOverlayBar();
+      slideImages.hideGizmo();
     }
   };
 
