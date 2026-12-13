@@ -26,6 +26,18 @@ export function createSlideEditorController({
   let active = false;
   let selectedItem = null;
   let shellMounted = false;
+  let pendingCommitPromise = Promise.resolve();
+  let parentFlushBound = false;
+  const dirtyCommits = new Set();
+
+  const flushPendingEdits = async () => {
+    const pending = Array.from(dirtyCommits);
+    dirtyCommits.clear();
+    for (const fn of pending) {
+      await fn();
+    }
+    await pendingCommitPromise;
+  };
 
   const splitSlides = (qmd) => {
     const match = String(qmd || "").match(/^(---[\s\S]*?---\s*)([\s\S]*)$/);
@@ -42,8 +54,8 @@ export function createSlideEditorController({
     for (const line of lines) {
       if (/^\s*```/.test(line)) inFence = !inFence;
       if (!inFence) {
-        if (/^\s*:{3,}\s*(?:\{|\S)/.test(line)) divDepth++;
-        else if (/^\s*:{3,}\s*$/.test(line)) divDepth = Math.max(0, divDepth - 1);
+        if (/^\s*:{3,}\s*$/.test(line)) divDepth = Math.max(0, divDepth - 1);
+        else if (/^\s*:{3,}\s*(?:\{|[^:\s])/.test(line)) divDepth++;
       }
       if (!inFence && divDepth === 0 && /^#{1,2}\s+/.test(line) && current.length > 0) {
         slides.push(current.join("\n").trimEnd());
@@ -230,26 +242,40 @@ export function createSlideEditorController({
   const domToMarkdown = (el) => {
     const tag = el.tagName.toLowerCase();
     if (tag === "ul" || tag === "ol") return listToMarkdown(el, 0);
+    const blockTags = new Set(["p", "div", "ul", "ol", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"]);
     const blocks = [];
+    let inlineBuf = "";
+
+    const flushInline = () => {
+      const cleaned = inlineBuf.replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").trim();
+      if (cleaned) blocks.push(cleaned);
+      inlineBuf = "";
+    };
+
     Array.from(el.childNodes).forEach((node) => {
       if (node.nodeType === Node.TEXT_NODE) {
-        const txt = node.textContent.trim();
-        if (txt) blocks.push(txt);
+        inlineBuf += node.textContent;
         return;
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       const cTag = node.tagName.toLowerCase();
+      if (!blockTags.has(cTag)) {
+        inlineBuf += inlineHtmlToMd(node);
+        return;
+      }
+      flushInline();
       if (cTag === "ul" || cTag === "ol") {
         const mdList = listToMarkdown(node, 0);
         if (mdList) blocks.push(mdList);
       } else if (cTag === "blockquote") {
-        const qText = Array.from(node.childNodes).map(inlineHtmlToMd).join("").trim();
+        const qText = domToMarkdown(node);
         if (qText) blocks.push(qText.split("\n").map((l) => `> ${l.trim()}`).join("\n"));
       } else {
-        const line = inlineHtmlToMd(node).trim();
-        if (line) blocks.push(line);
+        const innerBlock = domToMarkdown(node);
+        if (innerBlock) blocks.push(innerBlock);
       }
     });
+    flushInline();
     return blocks.join("\n\n") || el.innerText.trim();
   };
 
@@ -372,6 +398,43 @@ export function createSlideEditorController({
     return slideSource;
   };
 
+  const replaceNthColumnInSlide = (slideSource, targetColIdx, newColMd) => {
+    const lines = slideSource.split(/\r?\n/);
+    let inFence = false, colCount = 0, i = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (/^```/.test(trimmed)) { inFence = !inFence; i++; continue; }
+      if (inFence) { i++; continue; }
+      const openMatch = trimmed.match(/^(:{3,})\s*\{([^}]*\.column\b[^}]*)\}\s*$/);
+      if (openMatch) {
+        const start = i;
+        let depth = 1;
+        i++;
+        while (i < lines.length && depth > 0) {
+          const t = lines[i].trim();
+          if (/^```/.test(t)) { inFence = !inFence; i++; continue; }
+          if (!inFence) {
+            if (/^:{3,}\s*(?:\{|[^:\s])/.test(t)) depth++;
+            else if (/^:{3,}\s*$/.test(t)) depth--;
+          }
+          if (depth === 0) break;
+          i++;
+        }
+        const end = i < lines.length ? i : lines.length - 1;
+        if (colCount === targetColIdx) {
+          const bodyLines = newColMd ? newColMd.split(/\r?\n/) : [];
+          lines.splice(start + 1, Math.max(0, end - start - 1), ...bodyLines);
+          return lines.join("\n");
+        }
+        colCount++;
+        i = end + 1;
+        continue;
+      }
+      i++;
+    }
+    return slideSource;
+  };
+
   const SLIDE_TEMPLATES = {
     bullets: `## New Slide\n\n- Point 1\n- Point 2`,
     section: `# Section Title`,
@@ -413,6 +476,7 @@ export function createSlideEditorController({
   };
 
   const deleteSelectedBlock = async () => {
+    await flushPendingEdits();
     if (!selectedItem) {
       await appAlert({ title: "No Block Selected", message: "Click an image, text block, list, or callout on a slide first." });
       return;
@@ -454,6 +518,7 @@ export function createSlideEditorController({
   };
 
   const toggleFragmentOnSelection = async () => {
+    await flushPendingEdits();
     const supported = new Set(["column", "fenceddiv", "paragraph", "rawlist"]);
     if (!selectedItem || !supported.has(selectedItem.type)) {
       await appAlert({ title: "Select a Block", message: "Click inside a column, bullet list, or text block first, then click Fragment." });
@@ -625,6 +690,79 @@ export function createSlideEditorController({
     suppressLegacyExtensionUi(doc);
     if (!active) return;
 
+    const wireEditableSync = (el, commitFn) => {
+      el.__qpsCommitFn = commitFn;
+      if (el.dataset.qpsBound) return;
+      el.dataset.qpsBound = "1";
+      let timer = null;
+      let lastCommitted = el.innerHTML;
+      const runCommit = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        dirtyCommits.delete(runCommit);
+        if (el.innerHTML === lastCommitted) return Promise.resolve();
+        lastCommitted = el.innerHTML;
+        const fn = el.__qpsCommitFn;
+        if (!fn) return Promise.resolve();
+        const task = (async () => {
+          await fn();
+        })();
+        pendingCommitPromise = task;
+        return task;
+      };
+      const scheduleCommit = () => {
+        if (el.innerHTML === lastCommitted) return;
+        dirtyCommits.add(runCommit);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          runCommit();
+        }, 150);
+      };
+      el.__qpsCommit = runCommit;
+      el.addEventListener("input", scheduleCommit);
+      el.addEventListener("keyup", scheduleCommit);
+      el.addEventListener("blur", () => {
+        runCommit();
+      });
+      const obs = new MutationObserver(scheduleCommit);
+      obs.observe(el, { subtree: true, childList: true, characterData: true });
+    };
+
+    const iframeWin = getIframeWin();
+    if (iframeWin && !iframeWin.__qpsBlurFlushBound) {
+      iframeWin.__qpsBlurFlushBound = true;
+      iframeWin.addEventListener("blur", () => {
+        if (active) flushPendingEdits();
+      });
+    }
+    if (!parentFlushBound) {
+      parentFlushBound = true;
+      document.addEventListener("pointerdown", () => {
+        if (active) flushPendingEdits();
+      }, true);
+    }
+
+    const resolveTargetSlideIndex = (sec, fallbackIdx, slides) => {
+      const origHeading = (sec.dataset.qpsOrigHeading || "").trim().toLowerCase();
+      const extractHeading = (s) => {
+        const m = String(s || "").match(/^#{1,2}\s+(.+?)(?:\s*\{[^}]*\})?\s*$/m);
+        return m ? m[1].replace(/[*_`]/g, "").trim().toLowerCase() : "";
+      };
+      if (fallbackIdx >= 0 && fallbackIdx < slides.length) {
+        if (!origHeading || extractHeading(slides[fallbackIdx]) === origHeading) {
+          return fallbackIdx;
+        }
+      }
+      if (origHeading) {
+        const matchedIdx = slides.findIndex((s) => extractHeading(s) === origHeading);
+        if (matchedIdx >= 0) return matchedIdx;
+      }
+      if (fallbackIdx >= 0 && fallbackIdx < slides.length) return fallbackIdx;
+      return -1;
+    };
+
     const titleSlide = doc.getElementById("title-slide");
     if (titleSlide) {
       [
@@ -636,9 +774,7 @@ export function createSlideEditorController({
         const el = titleSlide.querySelector(sel);
         if (!el) return;
         el.contentEditable = "true";
-        if (el.dataset.qpsBound) return;
-        el.dataset.qpsBound = "1";
-        el.addEventListener("blur", async () => {
+        wireEditableSync(el, async () => {
           const safeVal = el.innerText.trim().replace(/"/g, '\\"');
           const qmd = getQmd();
           const regex = new RegExp(`^(${key}:\\s*).*$`, "m");
@@ -650,48 +786,59 @@ export function createSlideEditorController({
       });
     }
 
-    const contentSections = Array.from(doc.querySelectorAll(".reveal .slides section:not(#title-slide):not(.stack)"));
+    const contentSections = Array.from(doc.querySelectorAll(".reveal .slides section:not(#title-slide):not(.stack)")).filter((s) => s.children.length > 0);
     contentSections.forEach((sec, slideIdx) => {
       const heading = sec.querySelector("h1, h2");
       if (heading) {
+        if (!sec.dataset.qpsOrigHeading) {
+          sec.dataset.qpsOrigHeading = heading.innerText.trim().toLowerCase();
+        }
         heading.contentEditable = "true";
-        if (!heading.dataset.qpsBound) {
-          heading.dataset.qpsBound = "1";
-          heading.addEventListener("blur", async () => {
-            const newTitle = heading.innerText.trim();
-            const { frontmatter, slides } = splitSlides(getQmd());
-            if (slides[slideIdx]) {
-              const nextSlide = slides[slideIdx].replace(/^(#{1,2})\s+.*$/m, `$1 ${newTitle}`);
-              if (nextSlide !== slides[slideIdx]) {
-                slides[slideIdx] = nextSlide;
-                await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
-              }
+        if (!heading.dataset.qpsKeyBound) {
+          heading.dataset.qpsKeyBound = "1";
+          heading.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              heading.blur();
             }
           });
         }
+        wireEditableSync(heading, async () => {
+          const newTitle = heading.innerText.trim();
+          const { frontmatter, slides } = splitSlides(getQmd());
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx >= 0 && slides[targetIdx]) {
+            const nextSlide = slides[targetIdx].replace(/^(#{1,2})\s+.*$/m, `$1 ${newTitle}`);
+            if (nextSlide !== slides[targetIdx]) {
+              slides[targetIdx] = nextSlide;
+              sec.dataset.qpsOrigHeading = newTitle.toLowerCase();
+              await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
+              buildSlideThumbnails();
+            }
+          }
+        });
       }
 
       Array.from(sec.querySelectorAll(".columns > .column")).forEach((colEl, colIdx) => {
         colEl.contentEditable = "true";
-        if (colEl.dataset.qpsBound) return;
-        colEl.dataset.qpsBound = "1";
-        colEl.addEventListener("focus", () => { selectedItem = { type: "column", index: colIdx, el: colEl }; });
-        colEl.addEventListener("keydown", (e) => {
-          if (e.key === "Tab") {
-            e.preventDefault();
-            doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
-          }
-        });
-        colEl.addEventListener("blur", async () => {
+        if (!colEl.dataset.qpsFocusBound) {
+          colEl.dataset.qpsFocusBound = "1";
+          colEl.addEventListener("focus", () => { selectedItem = { type: "column", index: colIdx, el: colEl }; });
+          colEl.addEventListener("keydown", (e) => {
+            if (e.key === "Tab") {
+              e.preventDefault();
+              doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
+            }
+          });
+        }
+        wireEditableSync(colEl, async () => {
           const newMd = domToMarkdown(colEl);
           const { frontmatter, slides } = splitSlides(getQmd());
-          if (!slides[slideIdx]) return;
-          let counter = 0;
-          const nextSlide = slides[slideIdx].replace(/(:::\s*\{[^}]*\.column\b[^}]*\}\n)([\s\S]*?)(\n:::)/g, (full, openTag, _old, closeTag) => {
-            return counter++ === colIdx ? `${openTag}${newMd}${closeTag}` : full;
-          });
-          if (nextSlide !== slides[slideIdx]) {
-            slides[slideIdx] = nextSlide;
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx < 0 || !slides[targetIdx]) return;
+          const nextSlide = replaceNthColumnInSlide(slides[targetIdx], colIdx, newMd);
+          if (nextSlide !== slides[targetIdx]) {
+            slides[targetIdx] = nextSlide;
             await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
           }
         });
@@ -709,22 +856,24 @@ export function createSlideEditorController({
       standaloneDivs.forEach((divEl, divIdx) => {
         divEl.classList.add("studio-fenced-div");
         divEl.contentEditable = "true";
-        if (divEl.dataset.qpsBound) return;
-        divEl.dataset.qpsBound = "1";
-        divEl.addEventListener("focus", () => { selectedItem = { type: "fenceddiv", index: divIdx, el: divEl }; });
-        divEl.addEventListener("keydown", (e) => {
-          if (e.key === "Tab") {
-            e.preventDefault();
-            doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
-          }
-        });
-        divEl.addEventListener("blur", async () => {
+        if (!divEl.dataset.qpsFocusBound) {
+          divEl.dataset.qpsFocusBound = "1";
+          divEl.addEventListener("focus", () => { selectedItem = { type: "fenceddiv", index: divIdx, el: divEl }; });
+          divEl.addEventListener("keydown", (e) => {
+            if (e.key === "Tab") {
+              e.preventDefault();
+              doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
+            }
+          });
+        }
+        wireEditableSync(divEl, async () => {
           const newMd = domToMarkdown(divEl);
           const { frontmatter, slides } = splitSlides(getQmd());
-          if (!slides[slideIdx]) return;
-          const nextSlide = replaceNthStandaloneDiv(slides[slideIdx], divIdx, ({ openLine, closeLine }) => `${openLine}\n${newMd}\n${closeLine}`);
-          if (nextSlide !== slides[slideIdx]) {
-            slides[slideIdx] = nextSlide;
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx < 0 || !slides[targetIdx]) return;
+          const nextSlide = replaceNthStandaloneDiv(slides[targetIdx], divIdx, ({ openLine, closeLine }) => `${openLine}\n${newMd}\n${closeLine}`);
+          if (nextSlide !== slides[targetIdx]) {
+            slides[targetIdx] = nextSlide;
             await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
           }
         });
@@ -736,23 +885,25 @@ export function createSlideEditorController({
       topParas.forEach((pEl, pIdx) => {
         pEl.classList.add("studio-top-para");
         pEl.contentEditable = "true";
-        if (pEl.dataset.qpsBound) return;
-        pEl.dataset.qpsBound = "1";
-        pEl.addEventListener("focus", () => { selectedItem = { type: "paragraph", index: pIdx, el: pEl }; });
-        pEl.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            doc.execCommand("insertLineBreak");
-          }
-        });
-        pEl.addEventListener("blur", async () => {
+        if (!pEl.dataset.qpsFocusBound) {
+          pEl.dataset.qpsFocusBound = "1";
+          pEl.addEventListener("focus", () => { selectedItem = { type: "paragraph", index: pIdx, el: pEl }; });
+          pEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              doc.execCommand("insertLineBreak");
+            }
+          });
+        }
+        wireEditableSync(pEl, async () => {
           const rawMd = domToMarkdown(pEl);
           const newMd = pEl.tagName.toLowerCase() === "p" ? rawMd.replace(/\n+/g, "\n\n") : rawMd;
           const { frontmatter, slides } = splitSlides(getQmd());
-          if (!slides[slideIdx]) return;
-          const nextSlide = replaceNthTopParagraph(slides[slideIdx], pIdx, newMd);
-          if (nextSlide !== slides[slideIdx]) {
-            slides[slideIdx] = nextSlide;
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx < 0 || !slides[targetIdx]) return;
+          const nextSlide = replaceNthTopParagraph(slides[targetIdx], pIdx, newMd);
+          if (nextSlide !== slides[targetIdx]) {
+            slides[targetIdx] = nextSlide;
             await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
           }
         });
@@ -762,16 +913,24 @@ export function createSlideEditorController({
       rawLists.forEach((listEl, listIdx) => {
         listEl.classList.add("studio-raw-list");
         listEl.contentEditable = "true";
-        if (listEl.dataset.qpsBound) return;
-        listEl.dataset.qpsBound = "1";
-        listEl.addEventListener("focus", () => { selectedItem = { type: "rawlist", index: listIdx, el: listEl }; });
-        listEl.addEventListener("blur", async () => {
+        if (!listEl.dataset.qpsFocusBound) {
+          listEl.dataset.qpsFocusBound = "1";
+          listEl.addEventListener("focus", () => { selectedItem = { type: "rawlist", index: listIdx, el: listEl }; });
+          listEl.addEventListener("keydown", (e) => {
+            if (e.key === "Tab") {
+              e.preventDefault();
+              doc.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
+            }
+          });
+        }
+        wireEditableSync(listEl, async () => {
           const newListMd = domToMarkdown(listEl);
           const { frontmatter, slides } = splitSlides(getQmd());
-          if (!slides[slideIdx]) return;
-          const nextSlide = replaceNthRawList(slides[slideIdx], listIdx, newListMd);
-          if (nextSlide !== slides[slideIdx]) {
-            slides[slideIdx] = nextSlide;
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx < 0 || !slides[targetIdx]) return;
+          const nextSlide = replaceNthRawList(slides[targetIdx], listIdx, newListMd);
+          if (nextSlide !== slides[targetIdx]) {
+            slides[targetIdx] = nextSlide;
             await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
           }
         });
@@ -780,19 +939,21 @@ export function createSlideEditorController({
       Array.from(sec.querySelectorAll(".callout")).forEach((calloutEl, calloutIdx) => {
         const bodyEl = calloutEl.querySelector(".callout-body") || calloutEl;
         bodyEl.contentEditable = "true";
-        if (bodyEl.dataset.qpsBound) return;
-        bodyEl.dataset.qpsBound = "1";
-        bodyEl.addEventListener("focus", () => { selectedItem = { type: "callout", index: calloutIdx, el: bodyEl }; });
-        bodyEl.addEventListener("blur", async () => {
+        if (!bodyEl.dataset.qpsFocusBound) {
+          bodyEl.dataset.qpsFocusBound = "1";
+          bodyEl.addEventListener("focus", () => { selectedItem = { type: "callout", index: calloutIdx, el: bodyEl }; });
+        }
+        wireEditableSync(bodyEl, async () => {
           const newBodyMd = domToMarkdown(bodyEl);
           const { frontmatter, slides } = splitSlides(getQmd());
-          if (!slides[slideIdx]) return;
+          const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
+          if (targetIdx < 0 || !slides[targetIdx]) return;
           let counter = 0;
-          const nextSlide = slides[slideIdx].replace(/(:::\s*\{[^}]*\.callout[^}]*\}\n)([\s\S]*?)(\n:::)/g, (full, openTag, _old, closeTag) => {
+          const nextSlide = slides[targetIdx].replace(/(:::\s*\{[^}]*\.callout[^}]*\}\n)([\s\S]*?)(\n:::)/g, (full, openTag, _old, closeTag) => {
             return counter++ === calloutIdx ? `${openTag}${newBodyMd}${closeTag}` : full;
           });
-          if (nextSlide !== slides[slideIdx]) {
-            slides[slideIdx] = nextSlide;
+          if (nextSlide !== slides[targetIdx]) {
+            slides[targetIdx] = nextSlide;
             await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
           }
         });
@@ -913,6 +1074,7 @@ export function createSlideEditorController({
       document.getElementById("outline-sidebar")?.classList.add("hidden");
       setTimeout(bindIframeSlideEditors, 150);
     } else {
+      flushPendingEdits();
       mermaid.hideOverlayBar();
       slideImages.hideGizmo();
     }
