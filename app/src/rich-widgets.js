@@ -93,6 +93,172 @@ class CitationWidget extends WidgetType {
   }
 }
 
+class SlideDivWidget extends WidgetType {
+  constructor(variant, badge, body, pos) {
+    super();
+    this.variant = variant;
+    this.badge = badge;
+    this.body = body;
+    this.pos = pos;
+  }
+  eq(other) {
+    return (
+      other.variant === this.variant &&
+      other.badge === this.badge &&
+      other.body === this.body &&
+      other.pos === this.pos
+    );
+  }
+  toDOM(view) {
+    const wrap = document.createElement("div");
+    wrap.className = `cm-rich-slidediv cm-rich-slidediv-${this.variant}`;
+    wrap.title = "Click to edit fenced div";
+
+    const hdr = document.createElement("div");
+    hdr.className = "cm-rich-slidediv-hdr";
+    const pill = document.createElement("span");
+    pill.className = "cm-rich-slidediv-pill";
+    pill.textContent = this.badge;
+    hdr.appendChild(pill);
+    wrap.appendChild(hdr);
+
+    const content = document.createElement("div");
+    content.className = "cm-rich-slidediv-body";
+    content.textContent = this.body;
+    wrap.appendChild(content);
+
+    wrap.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
+      view.focus();
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class ColumnsLayoutWidget extends WidgetType {
+  constructor(columns, pos) {
+    super();
+    this.columns = columns;
+    this.pos = pos;
+  }
+  eq(other) {
+    return other.pos === this.pos && JSON.stringify(other.columns) === JSON.stringify(this.columns);
+  }
+  toDOM(view) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-rich-columns";
+    wrap.title = "Click a column to edit";
+
+    const hdr = document.createElement("div");
+    hdr.className = "cm-rich-columns-hdr";
+    const widths = this.columns.map((c) => c.width || "auto");
+    hdr.textContent = `Columns (${this.columns.length}) · ${widths.join(" / ")}`;
+    wrap.appendChild(hdr);
+
+    const grid = document.createElement("div");
+    grid.className = "cm-rich-columns-grid";
+    grid.style.gridTemplateColumns = this.columns
+      .map((c) => (c.width && /^\d+(?:\.\d+)?%$/.test(c.width) ? `minmax(0, ${parseFloat(c.width)}fr)` : "minmax(0, 1fr)"))
+      .join(" ");
+
+    this.columns.forEach((col, idx) => {
+      const card = document.createElement("div");
+      card.className = "cm-rich-column-card";
+
+      const colHdr = document.createElement("div");
+      colHdr.className = "cm-rich-column-hdr";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = `Column ${idx + 1}`;
+      colHdr.appendChild(nameSpan);
+
+      const badgesWrap = document.createElement("span");
+      badgesWrap.className = "cm-rich-column-badges";
+
+      const widthBadge = document.createElement("span");
+      widthBadge.className = "cm-rich-column-width-pill";
+      widthBadge.textContent = col.width || "auto";
+      badgesWrap.appendChild(widthBadge);
+
+      if (col.isEditable) {
+        const editBadge = document.createElement("span");
+        editBadge.className = "cm-rich-slidediv-pill";
+        editBadge.textContent = "Editable";
+        badgesWrap.appendChild(editBadge);
+      }
+
+      colHdr.appendChild(badgesWrap);
+      card.appendChild(colHdr);
+
+      const colBody = document.createElement("div");
+      colBody.className = "cm-rich-column-body";
+      colBody.textContent = col.body;
+      card.appendChild(colBody);
+
+      card.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        view.dispatch({ selection: { anchor: col.pos }, scrollIntoView: true });
+        view.focus();
+      });
+      grid.appendChild(card);
+    });
+
+    wrap.appendChild(grid);
+    wrap.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
+      view.focus();
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function parseNestedColumns(doc, startLineNo, endLineNo) {
+  const cols = [];
+  let i = startLineNo + 1;
+  while (i < endLineNo) {
+    const line = doc.line(i);
+    const m = line.text.trim().match(/^(:{3,})\s*(.*)$/);
+    if (m && m[2] && /\.column\b/.test(m[2])) {
+      const colAttrs = m[2].trim();
+      const widthMatch = colAttrs.match(/width\s*=\s*["']?([^"'\s}]+)["']?/i);
+      const isEditable = /\.editable\b/.test(colAttrs);
+
+      let j = i + 1;
+      let depth = 1;
+      while (j < endLineNo) {
+        const inner = doc.line(j).text.trim();
+        if (/^:{3,}(?:\s+\S|\s*\{)/.test(inner)) depth++;
+        else if (/^:{3,}\s*$/.test(inner)) {
+          depth--;
+          if (depth === 0) break;
+        }
+        j++;
+      }
+      const bodyEndPos = j < endLineNo ? doc.line(j).from : doc.line(endLineNo).from;
+      const body = doc.sliceString(line.to + 1, bodyEndPos).trim();
+      cols.push({
+        width: widthMatch ? widthMatch[1] : "",
+        isEditable,
+        body,
+        pos: line.from
+      });
+      i = j + 1;
+      continue;
+    }
+    i++;
+  }
+  return cols;
+}
+
 class XrefWidget extends WidgetType {
   constructor(label, rawId, pos) {
     super();
@@ -752,13 +918,21 @@ function buildBlockWidgets(state) {
 
     const divOpen = text.match(/^(:{3,})\s*(.*)$/);
     if (divOpen && divOpen[2].length > 0) {
+      const openColons = divOpen[1].length;
       const attrs = divOpen[2].trim();
       let endLineNo = lineNo + 1;
       let depth = 1;
       while (endLineNo <= doc.lines) {
         const t = doc.line(endLineNo).text.trim();
-        if (/^:{3,}\s+\S/.test(t)) depth++;
-        else if (/^:{3,}\s*$/.test(t)) {
+        const openInner = t.match(/^(:{3,})(?:\s+\S|\s*\{)/);
+        const closeFence = t.match(/^(:{3,})\s*$/);
+        if (openInner) {
+          depth++;
+        } else if (closeFence) {
+          if (openColons >= 4 && closeFence[1].length >= openColons) {
+            depth = 0;
+            break;
+          }
           depth--;
           if (depth === 0) break;
         }
@@ -769,6 +943,13 @@ function buildBlockWidgets(state) {
         const to = doc.line(endLineNo).to;
         if (!selectionOverlaps(sel, from, to)) {
           const floatMatch = attrs.match(/#((?:fig|tbl)-[a-zA-Z0-9_-]+)/i);
+          const calloutMatch = attrs.match(/callout-(note|tip|warning|important|caution)/i);
+          const isColumns = /\.columns\b/.test(attrs);
+          const isNotes = /(?:^|\{|\s)\.?notes\b/.test(attrs);
+          const isEditable = /\.editable\b/.test(attrs);
+          const isFragment = /\.fragment\b/.test(attrs);
+          const body = doc.sliceString(line.to + 1, doc.line(endLineNo).from).trim();
+
           if (floatMatch) {
             const xrefIndex = buildXrefIndex(doc, yamlEndLine);
             const normId = normalizeXrefId(floatMatch[1]);
@@ -783,7 +964,7 @@ function buildBlockWidgets(state) {
               .reverse()
               .find((l) => !l.startsWith(":") && !l.startsWith("![") && !l.startsWith("|") && !l.startsWith("```"));
             const caption = captionLine ? captionLine.replace(/^:\s*/, "").trim() : "";
-            const itemCount = innerLines.filter((l) => l.startsWith("![") || /^:{3,}\s+\S/.test(l)).length;
+            const itemCount = innerLines.filter((l) => l.startsWith("![") || /^:{3,}(?:\s+\S|\s*\{)/.test(l)).length;
             const summary = itemCount > 1
               ? `${itemCount} sub-elements — click to edit`
               : "Figure/table block — click to edit";
@@ -792,14 +973,30 @@ function buildBlockWidgets(state) {
               to,
               Decoration.replace({ widget: new FloatDivWidget(kind, label, caption, summary, from), block: true })
             );
-          } else {
-            const calloutMatch = attrs.match(/callout-(note|tip|warning|important|caution)/i);
-            const kind = calloutMatch ? calloutMatch[1].toLowerCase() : "generic";
+          } else if (calloutMatch) {
+            const kind = calloutMatch[1].toLowerCase();
             const titleMatch = attrs.match(/title="([^"]*)"/) || attrs.match(/title='([^']*)'/);
-            const defaultTitle = calloutMatch ? kind.charAt(0).toUpperCase() + kind.slice(1) : attrs.replace(/^\{|\}$/g, "").trim();
+            const defaultTitle = kind.charAt(0).toUpperCase() + kind.slice(1);
             const title = titleMatch ? titleMatch[1] : defaultTitle;
-            const body = doc.sliceString(line.to + 1, doc.line(endLineNo).from).trim();
             builder.add(from, to, Decoration.replace({ widget: new CalloutWidget(kind, title, body, from), block: true }));
+          } else if (isColumns) {
+            const cols = parseNestedColumns(doc, lineNo, endLineNo);
+            if (cols.length > 0) {
+              builder.add(from, to, Decoration.replace({ widget: new ColumnsLayoutWidget(cols, from), block: true }));
+            } else {
+              builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", "Columns", body, from), block: true }));
+            }
+          } else if (isNotes) {
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("notes", "Speaker Notes", body, from), block: true }));
+          } else if (isEditable || isFragment) {
+            const badges = [];
+            if (isFragment) badges.push("Fragment");
+            if (isEditable) badges.push("Editable");
+            const variant = isFragment ? "fragment" : "editable";
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget(variant, badges.join(" · "), body, from), block: true }));
+          } else {
+            const cleanLabel = attrs.replace(/^\{|\}$/g, "").trim() || "Div";
+            builder.add(from, to, Decoration.replace({ widget: new SlideDivWidget("generic", cleanLabel, body, from), block: true }));
           }
         }
         lineNo = endLineNo + 1;
