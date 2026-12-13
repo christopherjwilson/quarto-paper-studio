@@ -945,6 +945,137 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         return;
       }
 
+function extractMermaidConfigs(qmdText) {
+  const blocks = [];
+  const regex = /```\{mermaid[^\}]*\}\r?\n([\s\S]*?)\r?\n```/g;
+  let m;
+  while ((m = regex.exec(String(qmdText || ""))) !== null) {
+    const inner = m[1];
+    let scale = 100;
+    let width = "auto";
+    let maxHeight = "auto";
+    let align = "center";
+    const cleanLines = [];
+    for (const rawLine of inner.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      const sm = line.match(/^%%\|\s*scale:\s*(\d+)\s*$/i);
+      if (sm) { scale = parseInt(sm[1], 10) || 100; continue; }
+      const wm = line.match(/^%%\|\s*width:\s*([0-9.]+%|auto)\s*$/i);
+      if (wm) { width = wm[1]; continue; }
+      const hm = line.match(/^%%\|\s*max-height:\s*([0-9.]+px|auto)\s*$/i);
+      if (hm) { maxHeight = hm[1]; continue; }
+      const am = line.match(/^%%\|\s*align:\s*(left|center|right)\s*$/i);
+      if (am) { align = am[1].toLowerCase(); continue; }
+      cleanLines.push(rawLine);
+    }
+    blocks.push({ scale, width, maxHeight, align, code: cleanLines.join("\n").trim() });
+  }
+  return blocks;
+}
+
+async function injectStandaloneMermaidRuntime(htmlPath, rawQmd) {
+  const configs = extractMermaidConfigs(rawQmd);
+  if (!configs.length) return;
+  let html;
+  try {
+    html = await fs.readFile(htmlPath, "utf8");
+  } catch {
+    return;
+  }
+  html = html.replace(/<script id="qps-mermaid-runtime">[\s\S]*?<\/script>\s*/gi, "");
+  const payload = JSON.stringify(configs).replace(/</g, "\\u003c");
+  const runtimeScript = `<script id="qps-mermaid-runtime">
+(function() {
+  const configs = ${payload};
+  function ensureMermaid() {
+    if (window.mermaid && typeof window.mermaid.render === "function") {
+      return Promise.resolve(window.mermaid);
+    }
+    return new Promise(function(resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js";
+      s.onload = function() {
+        if (window.mermaid) {
+          window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose" });
+          resolve(window.mermaid);
+        } else {
+          reject(new Error("Mermaid unavailable"));
+        }
+      };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  function getDiagramContainers() {
+    var cells = Array.from(document.querySelectorAll(".cell")).filter(function(cell) {
+      if (cell.querySelector("pre.sourceCode, code.sourceCode, img")) return false;
+      return Boolean(cell.querySelector("svg, pre.mermaid, div.mermaid, iframe"));
+    });
+    var inline = Array.from(document.querySelectorAll('svg[id^="mermaid-"], svg.flowchart, pre.mermaid, div.mermaid')).filter(function(el) {
+      return !el.closest(".cell") && !el.parentElement.closest('svg[id^="mermaid-"], svg.flowchart, pre.mermaid, div.mermaid');
+    });
+    return cells.concat(inline);
+  }
+  async function applyAll() {
+    var containers = getDiagramContainers();
+    for (var i = 0; i < containers.length && i < configs.length; i++) {
+      var el = containers[i];
+      var cfg = configs[i];
+      el.style.width = cfg.width && cfg.width !== "auto" ? cfg.width : "100%";
+      if (cfg.maxHeight && cfg.maxHeight !== "auto") {
+        el.style.maxHeight = cfg.maxHeight;
+        el.style.overflowY = "auto";
+        el.style.overflowX = "auto";
+      } else {
+        el.style.maxHeight = "";
+        el.style.overflow = "visible";
+      }
+      el.style.textAlign = cfg.align || "center";
+      el.style.margin = cfg.align === "left" ? "0 auto 0 0" : cfg.align === "right" ? "0 0 0 auto" : "0 auto";
+      var isVisible = el.offsetParent !== null || !document.querySelector(".reveal");
+      if (isVisible && !el.dataset.qpsStandaloneRendered && cfg.code) {
+        el.dataset.qpsStandaloneRendered = "1";
+        try {
+          var m = await ensureMermaid();
+          var res = await m.render("qps_pub_" + i + "_" + Date.now(), cfg.code);
+          var host = el.querySelector(".cell-output-display") || el;
+          host.innerHTML = res.svg;
+        } catch (e) {}
+      }
+      var svg = el.querySelector("svg") || (el.tagName && el.tagName.toLowerCase() === "svg" ? el : null);
+      if (svg) {
+        svg.style.zoom = String((Number(cfg.scale) || 100) / 100);
+        svg.style.overflow = "visible";
+      }
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyAll);
+  } else {
+    applyAll();
+  }
+  window.addEventListener("load", applyAll);
+  var poll = setInterval(function() {
+    if (window.Reveal && typeof window.Reveal.on === "function") {
+      clearInterval(poll);
+      window.Reveal.on("ready", applyAll);
+      window.Reveal.on("slidechanged", applyAll);
+      applyAll();
+    }
+  }, 150);
+  setTimeout(function() { clearInterval(poll); }, 10000);
+})();
+</script>`;
+  if (/<\/body>/i.test(html)) {
+    html = html.replace(/<\/body>/i, `${runtimeScript}
+</body>`);
+  } else {
+    html += `
+${runtimeScript}`;
+  }
+  await fs.writeFile(htmlPath, html, "utf8");
+}
+
       if (req.method === "POST" && reqUrl.pathname === "/render") {
         const { qmdPath, projectDir } = getActiveDoc();
         if (!qmdPath || !projectDir) {
@@ -967,6 +1098,7 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
             ["render", path.basename(qmdPath), "--to", htmlTarget],
             { cwd: projectDir, maxBuffer: 20 * 1024 * 1024 }
           );
+          await injectStandaloneMermaidRuntime(qmdPath.replace(/\.qmd$/i, ".html"), rawQmd);
           if (typeof state?.setLastRenderCompleteAt === "function") {
             state.setLastRenderCompleteAt(Date.now());
           }

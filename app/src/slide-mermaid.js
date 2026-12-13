@@ -1,7 +1,7 @@
 // app/src/slide-mermaid.js
 // Slide-specific hover overlay & quick scale controls backed by universal mermaid-designer.js.
 
-import { parseMermaidBlock, serializeMermaidState, openMermaidDesignerModal } from "./mermaid-designer.js";
+import { ensureMermaidLib, parseMermaidBlock, serializeMermaidState, openMermaidDesignerModal } from "./mermaid-designer.js";
 
 export function createSlideMermaid(ctx) {
   const hideOverlayBar = () => {
@@ -21,7 +21,7 @@ export function createSlideMermaid(ctx) {
     await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
   };
 
-  const applyViewportToContainer = (container, blockText) => {
+  const applyViewportToContainer = async (container, blockText, slideIdx = 0, mIdx = 0) => {
     if (!container || !blockText) return;
     const st = parseMermaidBlock(blockText);
     const scale = (Number(st.scalePct) || 100) / 100;
@@ -36,6 +36,22 @@ export function createSlideMermaid(ctx) {
     }
     container.style.textAlign = st.align || "center";
     container.style.margin = st.align === "left" ? "0 auto 0 0" : st.align === "right" ? "0 0 0 auto" : "0 auto";
+
+    // Re-render while visible so Mermaid measures true label widths instead of hidden-slide 0px widths
+    if (!container.dataset.qpsMermaidRerendered) {
+      container.dataset.qpsMermaidRerendered = "1";
+      const innerCode = serializeMermaidState(st)
+        .replace(/^```\{mermaid[^\}]*\}\r?\n?/, "")
+        .replace(/\r?\n?```\s*$/, "")
+        .replace(/^%%\|\s*(?:scale|width|max-height|align):.*\r?\n?/gm, "");
+      try {
+        const m = await ensureMermaidLib();
+        const { svg } = await m.render(`qps_s${slideIdx}_m${mIdx}_${Date.now()}`, innerCode);
+        const targetHost = container.querySelector(".cell-output-display") || container;
+        targetHost.innerHTML = svg;
+      } catch {}
+    }
+
     const svg = container.querySelector("svg") || (container.tagName?.toLowerCase() === "svg" ? container : null);
     if (svg) {
       svg.style.zoom = String(scale);
@@ -155,7 +171,7 @@ export function createSlideMermaid(ctx) {
 
     const slideBlocks = (ctx.splitSlides(ctx.getQmd()).slides[slideIdx] || "").match(/```\{mermaid[^\}]*\}[\s\S]*?```/g) || [];
     [...cellMatches, ...inlineMatches].forEach((container, mIdx) => {
-      if (slideBlocks[mIdx]) applyViewportToContainer(container, slideBlocks[mIdx]);
+      if (slideBlocks[mIdx]) applyViewportToContainer(container, slideBlocks[mIdx], slideIdx, mIdx);
       if (container.dataset.qpsMermaidBound) return;
       container.dataset.qpsMermaidBound = "1";
       container.style.cursor = "pointer";

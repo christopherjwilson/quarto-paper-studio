@@ -217,7 +217,7 @@ export function createSlideTheme(ctx) {
       `.reveal .backgrounds .slide-background-content { filter: blur(${s.bgBlur || 0}px) brightness(${s.bgBrightness || 100}%) !important; ${Number(s.bgBlur) > 0 ? "transform: scale(1.04);" : ""} }`,
       `.reveal .slides section .mermaid svg { max-width: 100%; height: auto; overflow: visible !important; }`,
       `.reveal .slides section .mermaid .node foreignObject { overflow: visible !important; }`,
-      `.reveal .slides section .mermaid .nodeLabel { padding: 2px 6px; }`,
+      `.reveal .slides section .mermaid .nodeLabel, .reveal .slides section .mermaid foreignObject div { font-family: "trebuchet ms", verdana, arial, sans-serif !important; font-size: 15px !important; line-height: 1.25 !important; letter-spacing: normal !important; padding: 2px 6px; }`,
       `/* STUDIO_CUSTOM_CSS_START */`,
       s.customCss || "",
       `/* STUDIO_CUSTOM_CSS_END */`

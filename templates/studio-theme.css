@@ -38,3 +38,4 @@
 .reveal .slide-number, .reveal .slide-number a { font-size: 15px !important; color: #6b7280 !important; }
 /* STUDIO_CUSTOM_CSS_START */
 /* STUDIO_CUSTOM_CSS_END */
+.reveal .slides section .mermaid .nodeLabel, .reveal .slides section .mermaid foreignObject div { font-family: "trebuchet ms", verdana, arial, sans-serif !important; font-size: 15px !important; line-height: 1.25 !important; letter-spacing: normal !important; }
