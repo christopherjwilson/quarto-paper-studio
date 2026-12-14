@@ -3881,7 +3881,94 @@ body.mode-slides #btn-outline-toggle {
 .qps-add-slide-menu {
   left: auto;
   right: 0;
-  min-width: 230px;
+  min-width: 270px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+
+.qps-layout-icon svg {
+  display: block;
+}
+
+/* Built-in theme gallery in the Deck Theme designer (slide-theme.js):
+   a horizontally scrollable strip of PowerPoint-style theme cards. */
+.qps-theme-gallery {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 6px;
+}
+
+.qps-theme-card {
+  flex: 0 0 158px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: var(--text, #1f2328);
+}
+
+.qps-theme-card-slide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 92px;
+  padding: 10px 11px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d0d7de);
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.qps-theme-card:hover .qps-theme-card-slide {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.qps-theme-card.is-active .qps-theme-card-slide {
+  border-color: var(--accent, #0969da);
+  box-shadow: 0 0 0 2px var(--accent, #0969da);
+}
+
+.qps-theme-card-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qps-theme-card-body {
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.qps-theme-card-sectionbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+}
+
+.qps-theme-card-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 0 2px;
+}
+
+.qps-theme-card.is-active .qps-theme-card-name {
+  color: var(--accent, #0969da);
 }
 
 #qps-slide-thumb-list {
@@ -4051,6 +4138,12 @@ body.mode-slides #btn-outline-toggle {
 .float-slide-dropdown {
   top: calc(100% + 6px);
   min-width: 235px;
+}
+
+/* Bottom-docked bar (text or slide mode): Slide menu opens upward */
+#floating-toolbar.is-docked .float-slide-dropdown {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 /* ==========================================================================

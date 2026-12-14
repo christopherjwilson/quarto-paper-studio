@@ -103,7 +103,191 @@ export function createSlideTheme(ctx) {
       pageNumSize: "15",
       pageNumColor: "#78716c",
       customCss: ""
+    },
+    "Office Blue (Corporate)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#ffffff",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Inter', system-ui, -apple-system, sans-serif",
+      mainFontSize: "29",
+      mainColor: "#1f2a37",
+      linkColor: "#2563eb",
+      headingFont: "'Inter', system-ui, -apple-system, sans-serif",
+      slideTitleSize: "44",
+      slideTitleColor: "#0f2a44",
+      sectionTitleSize: "62",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#0f2a44",
+      titleSlideTitleColor: "#0f2a44",
+      titleSlideSubColor: "#44586e",
+      footerSize: "14",
+      footerColor: "#64748b",
+      pageNumSize: "14",
+      pageNumColor: "#2563eb",
+      customCss: ".reveal .slides section h2 { border-bottom: 3px solid #2e75b6; padding-bottom: 8px; }\n.reveal blockquote { border-left: 4px solid #2e75b6; }"
+    },
+    "Swiss Grid (Minimal)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#ffffff",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Inter', 'Helvetica Neue', Arial, sans-serif",
+      mainFontSize: "29",
+      mainColor: "#111111",
+      linkColor: "#c40f1d",
+      headingFont: "'Inter', 'Helvetica Neue', Arial, sans-serif",
+      slideTitleSize: "48",
+      slideTitleColor: "#111111",
+      sectionTitleSize: "66",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#111111",
+      titleSlideTitleColor: "#111111",
+      titleSlideSubColor: "#444444",
+      footerSize: "13",
+      footerColor: "#666666",
+      pageNumSize: "13",
+      pageNumColor: "#111111",
+      customCss: ".reveal .slides section h2 { border-bottom: 4px solid #e30613; padding-bottom: 8px; letter-spacing: -0.01em; }\n.reveal .slides section h1, .reveal .slides section h2 { font-weight: 700; }"
+    },
+    "Slate Boardroom (Dark)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#16202b",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Inter', system-ui, sans-serif",
+      mainFontSize: "28",
+      mainColor: "#dbe4ee",
+      linkColor: "#7db4e8",
+      headingFont: "'Montserrat', 'Inter', system-ui, sans-serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#ffffff",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#2563eb",
+      titleSlideTitleColor: "#ffffff",
+      titleSlideSubColor: "#93c5fd",
+      footerSize: "14",
+      footerColor: "#8fa3b8",
+      pageNumSize: "14",
+      pageNumColor: "#7db4e8",
+      customCss: ".reveal blockquote { border-left: 4px solid #2563eb; }"
+    },
+    "Banded Teal": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#f7fbfb",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Inter', system-ui, sans-serif",
+      mainFontSize: "29",
+      mainColor: "#1e3a3a",
+      linkColor: "#0e7c7b",
+      headingFont: "'Montserrat', 'Inter', system-ui, sans-serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#0b3b3c",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#ffffff",
+      sectionBgColor: "#0e7c7b",
+      titleSlideTitleColor: "#0b3b3c",
+      titleSlideSubColor: "#4a6b6b",
+      footerSize: "14",
+      footerColor: "#6b8585",
+      pageNumSize: "14",
+      pageNumColor: "#0e7c7b",
+      customCss: ".reveal .slides section h2 { border-bottom: 6px solid #0e7c7b; padding-bottom: 10px; }\n.reveal table th { background: #0e7c7b; color: #ffffff; }"
+    },
+    "Academic Serif": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#fbf8f1",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Lora', Georgia, 'Times New Roman', serif",
+      mainFontSize: "29",
+      mainColor: "#2b2622",
+      linkColor: "#7a2e2e",
+      headingFont: "'Lora', Georgia, serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#1d2a4a",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#fbf8f1",
+      sectionBgColor: "#1d2a4a",
+      titleSlideTitleColor: "#1d2a4a",
+      titleSlideSubColor: "#5a5348",
+      footerSize: "14",
+      footerColor: "#8a8175",
+      pageNumSize: "14",
+      pageNumColor: "#7a2e2e",
+      customCss: ".reveal .slides section h2 { border-bottom: 1px solid #c9bfae; padding-bottom: 8px; }\n.reveal blockquote { font-style: italic; }"
+    },
+    "Organic Forest": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#f4f6ee",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Inter', system-ui, sans-serif",
+      mainFontSize: "29",
+      mainColor: "#26332a",
+      linkColor: "#4d7c0f",
+      headingFont: "'Lora', Georgia, serif",
+      slideTitleSize: "46",
+      slideTitleColor: "#2f4a34",
+      sectionTitleSize: "64",
+      sectionTitleColor: "#f4f6ee",
+      sectionBgColor: "#37503a",
+      titleSlideTitleColor: "#2f4a34",
+      titleSlideSubColor: "#5c6b5e",
+      footerSize: "14",
+      footerColor: "#7a8779",
+      pageNumSize: "14",
+      pageNumColor: "#5b8c5a",
+      customCss: ".reveal .slides section h2 { border-bottom: 3px solid #84a98c; padding-bottom: 8px; }"
+    },
+    "High-Contrast (Accessible)": {
+      theme: "default",
+      customColors: true,
+      bgColor: "#000000",
+      bgBlur: "0",
+      bgBrightness: "100",
+      mainFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      mainFontSize: "31",
+      mainColor: "#ffffff",
+      linkColor: "#ffd60a",
+      headingFont: "'Atkinson Hyperlegible', system-ui, sans-serif",
+      slideTitleSize: "50",
+      slideTitleColor: "#ffffff",
+      sectionTitleSize: "66",
+      sectionTitleColor: "#000000",
+      sectionBgColor: "#ffd60a",
+      titleSlideTitleColor: "#ffffff",
+      titleSlideSubColor: "#ffd60a",
+      footerSize: "15",
+      footerColor: "#ffffff",
+      pageNumSize: "15",
+      pageNumColor: "#ffd60a",
+      customCss: ".reveal .slides section strong { color: #ffd60a; }\n.reveal a { text-decoration: underline; text-decoration-thickness: 2px; }"
     }
+  };
+
+  // Gallery blurbs keyed by built-in preset name (kept outside the preset
+  // objects so saved user presets stay pure state with no metadata fields).
+  const THEME_BLURBS = {
+    "Clean Minimal (Hyperlegible)": "Light, neutral, highly legible — the safe default",
+    "Teaching (Hyperlegible Academic)": "Lecture-friendly with a navy section colour",
+    "Prismark Noir (Dark + Electric Blue)": "Dark deck with electric-blue accents",
+    "Editorial Warm Serif": "Warm ivory paper with serif headlines",
+    "Office Blue (Corporate)": "PowerPoint Office-style navy and blue",
+    "Swiss Grid (Minimal)": "Helvetica minimalism with a red rule",
+    "Slate Boardroom (Dark)": "Dark slate boardroom deck",
+    "Banded Teal": "Teal accent band under every title",
+    "Academic Serif": "Ivory and navy academic serif",
+    "Organic Forest": "Deep green on cream, editorial serif titles",
+    "High-Contrast (Accessible)": "Maximum contrast black / white / yellow"
   };
 
   const DEFAULTS = {
@@ -212,7 +396,7 @@ export function createSlideTheme(ctx) {
 
     return [
       `/* STUDIO_THEME_JSON: ${jsonMeta} */`,
-      `@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@600;700&display=swap');`,
+      `@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@600;700&family=Inter:wght@400;600;700&family=Montserrat:wght@600;700;800&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap');`,
       ...colorRules,
       `.reveal .backgrounds .slide-background-content { filter: blur(${s.bgBlur || 0}px) brightness(${s.bgBrightness || 100}%) !important; ${Number(s.bgBlur) > 0 ? "transform: scale(1.04);" : ""} }`,
       `.reveal .slides section .mermaid svg { max-width: 100%; height: auto; overflow: visible !important; }`,
@@ -299,7 +483,7 @@ export function createSlideTheme(ctx) {
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(15, 23, 42, 0.45);z-index:20060;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:var(--text, #1f2328);";
 
     const dialog = document.createElement("div");
-    dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:12px;width:min(1040px,95vw);height:min(720px,92vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:12px;";
+    dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:12px;width:min(1040px,95vw);height:min(810px,94vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:12px;";
 
     const topBar = document.createElement("div");
     topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
@@ -322,15 +506,10 @@ export function createSlideTheme(ctx) {
     presetBar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
     const presetSel = document.createElement("select");
     presetSel.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:5px;padding:4px 8px;min-width:230px;";
+    // Built-in presets live in the visual gallery below; this select is
+    // only for the user's own saved presets.
     const refreshPresets = (selected = "") => {
-      presetSel.innerHTML = '<option value="">-- Select Built-in or Saved Preset --</option>';
-      Object.keys(BUILTIN_PRESETS).forEach((name) => {
-        const o = document.createElement("option");
-        o.value = `builtin:${name}`;
-        o.textContent = name;
-        if (selected === o.value) o.selected = true;
-        presetSel.appendChild(o);
-      });
+      presetSel.innerHTML = '<option value="">-- Saved presets --</option>';
       Object.keys(userPresets).forEach((name) => {
         const o = document.createElement("option");
         o.value = `user:${name}`;
@@ -351,7 +530,7 @@ export function createSlideTheme(ctx) {
     delPresetBtn.textContent = "Delete Preset";
     delPresetBtn.style.cssText = "background:var(--danger, #b42318);color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11px;display:none;";
 
-    presetBar.append("Preset:", presetSel, savePresetBtn, delPresetBtn);
+    presetBar.append("Your presets:", presetSel, savePresetBtn, delPresetBtn);
 
     const tabBar = document.createElement("div");
     tabBar.style.cssText = "display:flex;gap:4px;padding:8px 16px 0;background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
@@ -398,6 +577,58 @@ export function createSlideTheme(ctx) {
       blood: { bg: "#222222", fg: "#eeeeee", h: "#eeeeee", link: "#a23333" }
     };
 
+    // --- Built-in theme gallery (PowerPoint-style cards) ---
+    // Each card is a mini slide mock in the preset's own colors/fonts.
+    // Clicking deep-copies the preset into `state` and re-renders; the
+    // active card is whichever preset currently matches `state` exactly
+    // (manual edits in the tabs clear the match, like PowerPoint's Custom).
+    const themeMatchesState = (preset) =>
+      Object.keys(preset).every((k) => String(state[k] ?? "") === String(preset[k] ?? ""));
+
+    function updateGalleryHighlight() {
+      galleryEl.querySelectorAll(".qps-theme-card").forEach((card) => {
+        const preset = BUILTIN_PRESETS[card.dataset.themeName];
+        card.classList.toggle("is-active", Boolean(preset && themeMatchesState(preset)));
+      });
+    }
+
+    const galleryWrap = document.createElement("div");
+    galleryWrap.style.cssText = "padding:10px 16px 12px;background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
+    const galleryHead = document.createElement("div");
+    galleryHead.style.cssText = "display:flex;align-items:baseline;gap:10px;margin-bottom:8px;";
+    galleryHead.innerHTML = '<strong style="font-size:12px;">Built-in themes</strong><span style="color:var(--muted, #59636e);font-size:11px;">Click a theme to apply it, then fine-tune in the tabs below. The strip at the bottom of each card shows its section-slide colour.</span>';
+    const galleryEl = document.createElement("div");
+    galleryEl.className = "qps-theme-gallery";
+    Object.keys(BUILTIN_PRESETS).forEach((name) => {
+      const p = BUILTIN_PRESETS[name];
+      const base = BASE_PALETTES[p.theme] || BASE_PALETTES.default;
+      const bg = p.customColors ? p.bgColor : base.bg;
+      const fg = p.customColors ? p.mainColor : base.fg;
+      const h = p.customColors ? p.slideTitleColor : base.h;
+      const link = p.customColors ? p.linkColor : base.link;
+      const sectionBg = p.customColors ? p.sectionBgColor : base.bg;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "qps-theme-card";
+      card.dataset.themeName = name;
+      card.title = THEME_BLURBS[name] || name;
+      card.innerHTML = `
+        <span class="qps-theme-card-slide" style="background:${bg};color:${fg};font-family:${p.mainFont};">
+          <span class="qps-theme-card-title" style="font-family:${p.headingFont};color:${h};">Slide Title</span>
+          <span class="qps-theme-card-body">&bull; Bullet text<br>&bull; <span style="color:${link};text-decoration:underline;">Accent link</span></span>
+          <span class="qps-theme-card-sectionbar" style="background:${sectionBg};"></span>
+        </span>
+        <span class="qps-theme-card-name">${name}</span>`;
+      card.onclick = () => {
+        Object.assign(state, JSON.parse(JSON.stringify(p)));
+        presetSel.value = "";
+        delPresetBtn.style.display = "none";
+        renderTab();
+      };
+      galleryEl.appendChild(card);
+    });
+    galleryWrap.append(galleryHead, galleryEl);
+
     const updateLivePreview = () => {
       const base = BASE_PALETTES[state.theme] || BASE_PALETTES.default;
       const activeBg = state.customColors ? state.bgColor : base.bg;
@@ -435,6 +666,7 @@ export function createSlideTheme(ctx) {
           Section Header (#)
         </div>
       `;
+      updateGalleryHighlight();
     };
 
     const makeRow = (labelText, controlEl) => {
@@ -523,8 +755,11 @@ export function createSlideTheme(ctx) {
     const FONT_CHOICES = [
       ["'Atkinson Hyperlegible', system-ui, sans-serif", "Atkinson Hyperlegible (Accessible)"],
       ["system-ui, -apple-system, sans-serif", "System Sans (Clean Modern)"],
+      ["'Inter', system-ui, -apple-system, sans-serif", "Inter (Corporate / Office)"],
+      ["'Montserrat', 'Inter', system-ui, sans-serif", "Montserrat (Display Sans)"],
       ["'Oswald', 'Impact', 'Atkinson Hyperlegible', sans-serif", "Oswald Display (Bold Condensed)"],
       ["'Inter', 'Helvetica Neue', Arial, sans-serif", "Helvetica / Arial"],
+      ["'Lora', Georgia, serif", "Lora (Editorial Serif)"],
       ["Georgia, 'Times New Roman', serif", "Georgia (Academic Serif)"],
       ["'Fira Code', 'JetBrains Mono', monospace", "Monospace"]
     ];
@@ -643,7 +878,7 @@ export function createSlideTheme(ctx) {
         cssArea.value = state.customCss || "";
         cssArea.placeholder = ".reveal .slides section ul li { margin-bottom: 12px; }";
         cssArea.style.cssText = "flex:1;min-height:360px;background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:10px;font-family:monospace;font-size:12px;line-height:1.5;resize:none;";
-        cssArea.oninput = () => { state.customCss = cssArea.value; };
+        cssArea.oninput = () => { state.customCss = cssArea.value; updateGalleryHighlight(); };
         leftPane.appendChild(cssArea);
       }
       updateLivePreview();
@@ -652,9 +887,8 @@ export function createSlideTheme(ctx) {
     presetSel.onchange = () => {
       const v = presetSel.value;
       delPresetBtn.style.display = v.startsWith("user:") ? "inline-block" : "none";
-      if (!v) return;
-      if (v.startsWith("builtin:")) Object.assign(state, JSON.parse(JSON.stringify(BUILTIN_PRESETS[v.slice(8)])));
-      else if (v.startsWith("user:")) Object.assign(state, JSON.parse(JSON.stringify(userPresets[v.slice(5)])));
+      if (!v.startsWith("user:")) return;
+      Object.assign(state, JSON.parse(JSON.stringify(userPresets[v.slice(5)])));
       renderTab();
     };
 
@@ -691,7 +925,7 @@ export function createSlideTheme(ctx) {
 
     rightPane.append("Live Preview", previewFrame, sectionPreviewFrame, metaNote);
     body.append(leftPane, rightPane);
-    dialog.append(topBar, presetBar, tabBar, body);
+    dialog.append(topBar, presetBar, galleryWrap, tabBar, body);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
 

@@ -17,21 +17,48 @@ format:
     scrollable: false
 ---
 
-## Title + Bullets
+## Title and Content
 
 - Use this standard layout for core talking points and structured takeaways
-- Click any text or bullet directly on the slide to edit in place
-- Press Tab or Shift+Tab to nest or outdent sub-bullets
+  - Click any text or bullet directly on the slide to edit in place
+  - Press Tab or Shift+Tab to nest or outdent sub-bullets
+- Delete the slides you don't need, or add more from **+ Slide**
+
+## Title + Incremental Bullets
+
+::: {.incremental}
+- Reveal one point at a time while presenting
+- Use the Fragment button for other stepped content
+- Keep each step short and scannable
+:::
 
 # Section Header
 
-Section overview or transition note
+Section overview or transition note — everything under here stacks
+vertically until the next `##` slide.
 
-## Hero Statement
+## Title Only
 
-A concise **statement** or positioning summary that commands attention across the full canvas.
+## Quote / Statement
 
-## Two-Column Comparison
+> A concise **statement** or quotation that deserves the audience's full attention.
+
+— Attribution
+
+## Two Content
+
+:::: {.columns}
+::: {.column width="50%"}
+- Left point 1
+- Left point 2
+:::
+::: {.column width="50%"}
+- Right point 1
+- Right point 2
+:::
+::::
+
+## Comparison
 
 :::: {.columns}
 ::: {.column width="50%"}
@@ -48,61 +75,68 @@ A concise **statement** or positioning summary that commands attention across th
 :::
 ::::
 
-## Split Showcase
+## Text & Content
 
 :::: {.columns}
-::: {.column width="55%"}
-**Lead with visual clarity.**
+::: {.column width="40%"}
+**Lead with clarity.**
 
-Pair a bold headline and narrative summary on the left with a diagram, chart, or key takeaways on the right.
+Pair a bold narrative on the left with supporting content on the right.
 :::
-::: {.column width="45%"}
-- Key takeaway or supporting metric
-- Secondary highlight or call to action
+::: {.column width="60%"}
+- Key takeaway or supporting point 1
+- Key takeaway or supporting point 2
+- Key takeaway or supporting point 3
 :::
 ::::
 
+## Picture with Caption
+
+![Describe the picture in one line — replace the placeholder image via Insert ▸ Image](assets/placeholder-image.svg)
+
+Supporting text that explains what the audience should notice in the picture.
+
+## Content with Caption
+
+![Describe the content in one line — replace the placeholder image via Insert ▸ Image](assets/placeholder-image.svg)
+
+::: {.callout-note icon="false"}
+**Caption.** One or two sentences that interpret the content above for the audience.
+:::
+
+## Results at a Glance
+
+| Group | N | Mean |
+|---|---:|---:|
+| Control | 120 | 0.42 |
+| Treatment | 118 | 0.57 |
+
+Key comparison or takeaway from the table. Tables are edited in Edit mode.
+
 ## Key Numbers
 
-:::: {.columns .studio-metrics-grid}
+:::: {.columns}
 ::: {.column width="33%"}
 **300+**
 
-Projects delivered across research and industry
+Projects delivered
 :::
 ::: {.column width="33%"}
 **150**
 
-Active collaborators and contributors
+Active collaborators
 :::
 ::: {.column width="33%"}
 **8**
 
-Global partner institutions
+Partner institutions
 :::
 ::::
 
-## Team & Highlights
+## Agenda
 
-:::: {.columns .studio-cards-grid}
-::: {.column width="25%"}
-**CARD ONE**
-
-Role, category, or concise summary
-:::
-::: {.column width="25%"}
-**CARD TWO**
-
-Role, category, or concise summary
-:::
-::: {.column width="25%"}
-**CARD THREE**
-
-Role, category, or concise summary
-:::
-::: {.column width="25%"}
-**CARD FOUR**
-
-Role, category, or concise summary
-:::
-::::
+1. **Opening** — framing and goals
+2. **Background** — context and prior work
+3. **Approach** — methods and design
+4. **Findings** — results and discussion
+5. **Next steps** — actions and questions

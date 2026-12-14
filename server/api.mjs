@@ -830,6 +830,15 @@ export function createApiServer({
             await fs.copyFile(srcCss, destCss).catch(() => {});
           }
         }
+        if (tplContent.includes("assets/placeholder-image.svg")) {
+          const destImg = path.join(path.dirname(target), "assets", "placeholder-image.svg");
+          const srcImg = path.join(templatesDir, "placeholder-image.svg");
+          const hasImg = await fs.access(destImg).then(() => true).catch(() => false);
+          if (!hasImg) {
+            await fs.mkdir(path.dirname(destImg), { recursive: true });
+            await fs.copyFile(srcImg, destImg).catch(() => {});
+          }
+        }
         registerDoc(target);
         sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent, projectDir: path.dirname(target) }, origin);
         return;

@@ -6,6 +6,7 @@ import { createSlideBg } from "./slide-bg.js";
 import { createSlideTheme } from "./slide-theme.js";
 import { createSlideNotes } from "./slide-notes.js";
 import { createSlideImageController } from "./slide-image.js";
+import { SLIDE_LAYOUTS, LAYOUT_GROUPS, getSlideLayout, PLACEHOLDER_IMAGE_PATH, placeholderImageSvg } from "./slide-layouts.js";
 
 export function isRevealJsDocument(qmdText) {
   const fmMatch = String(qmdText || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -446,19 +447,40 @@ export function createSlideEditorController({
     return slideSource;
   };
 
-  const SLIDE_TEMPLATES = {
-    bullets: `## New Slide\n\n- Point 1\n- Point 2`,
-    section: `# Section Title`,
-    hero: `## WE ARE BUILDING THE FUTURE\n\nA concise **statement** or positioning summary that commands attention.`,
-    columns: `## Two-Column Slide\n\n:::: {.columns}\n::: {.column width="50%"}\n- Left point 1\n- Left point 2\n:::\n::: {.column width="50%"}\n- Right point 1\n- Right point 2\n:::\n::::`,
-    showcase: `## Point The Way\n\n:::: {.columns}\n::: {.column width="55%"}\n**Lead with clarity.**\n\nPair a bold statement on the left with a diagram or key takeaways on the right.\n:::\n::: {.column width="45%"}\n- Key metric or takeaway 1\n- Key metric or takeaway 2\n:::\n::::`,
-    metrics: `## Key Numbers\n\n:::: {.columns .studio-metrics-grid}\n::: {.column width="33%"}\n**300+**\n\nProjects delivered\n:::\n::: {.column width="33%"}\n**150**\n\nActive collaborators\n:::\n::: {.column width="33%"}\n**8**\n\nPartner institutions\n:::\n::::`,
-    cards: `## Team & Highlights\n\n:::: {.columns .studio-cards-grid}\n::: {.column width="25%"}\n**CARD ONE**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD TWO**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD THREE**\n\nSummary\n:::\n::: {.column width="25%"}\n**CARD FOUR**\n\nSummary\n:::\n::::`
+  // Picture layouts reference a shared placeholder graphic; seed it into
+  // the project (assets/) once per session/doc so the slide renders
+  // cleanly before the user swaps in a real image. Failure is non-fatal:
+  // the slide is still inserted and can be fixed via Insert > Image.
+  const placeholderSeededFor = new Set();
+  const ensurePlaceholderImage = async () => {
+    const seedKey = `${getDocPath ? getDocPath() || "" : ""}|${PLACEHOLDER_IMAGE_PATH}`;
+    if (placeholderSeededFor.has(seedKey)) return;
+    placeholderSeededFor.add(seedKey);
+    try {
+      const svg = placeholderImageSvg();
+      const bytes = new TextEncoder().encode(svg);
+      let bin = "";
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      const res = await fetch(`${API_BASE}/slide/upload-asset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: PLACEHOLDER_IMAGE_PATH.split("/").pop(),
+          data_base64: btoa(bin),
+          path: getDocPath ? getDocPath() : undefined
+        })
+      });
+      if (!res.ok) placeholderSeededFor.delete(seedKey);
+    } catch {
+      placeholderSeededFor.delete(seedKey);
+    }
   };
 
   const addSlideOfType = async (type) => {
+    const layout = getSlideLayout(type) || getSlideLayout("bullets");
+    if (layout?.needsPlaceholderImage) await ensurePlaceholderImage();
     const { frontmatter, slides } = splitSlides(getQmd());
-    slides.push(SLIDE_TEMPLATES[type] || SLIDE_TEMPLATES.bullets);
+    slides.push(layout.markdown);
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { jumpToLast: true, autoRender: true });
   };
 
@@ -1167,35 +1189,36 @@ export function createSlideEditorController({
     const hdr = sidebar.querySelector(".qps-slide-sidebar-hdr");
     const addWrap = document.createElement("div");
     addWrap.className = "dropdown qps-add-slide-wrap";
-    const fileIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
     const addBtn = document.createElement("button");
     addBtn.type = "button";
     addBtn.className = "panel-toggle qps-add-slide-btn";
-    addBtn.title = "Add a new slide";
+    addBtn.title = "Add a new slide (choose a layout)";
     addBtn.setAttribute("aria-haspopup", "menu");
     addBtn.innerHTML = '+ Slide <span class="menu-caret" aria-hidden="true">&#9662;</span>';
     const addMenu = document.createElement("div");
     addMenu.className = "dropdown-menu dropdown-menu-right hidden qps-add-slide-menu";
     addMenu.setAttribute("role", "menu");
-    const slideTemplates = [
-      ["bullets", "Title + Bullets (##)"],
-      ["section", "Section Header (#)"],
-      ["hero", "Hero Statement"],
-      ["columns", "Two Columns"],
-      ["showcase", "Split Showcase"],
-      ["metrics", "3-Column Metrics"],
-      ["cards", "4-Card Grid"]
-    ];
-    for (const [type, label] of slideTemplates) {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "menu-item";
-      item.innerHTML = `<span class="menu-check"></span><span class="menu-icon">${fileIcon}</span><span class="menu-label">${label}</span>`;
-      item.addEventListener("click", async () => {
-        addMenu.classList.add("hidden");
-        await addSlideOfType(type);
-      });
-      addMenu.appendChild(item);
+    // Grouped PowerPoint-style layout picker: group labels + a mini
+    // placeholder diagram per layout (from slide-layouts.js registry).
+    for (const group of LAYOUT_GROUPS) {
+      const layouts = SLIDE_LAYOUTS.filter((l) => l.group === group);
+      if (!layouts.length) continue;
+      const groupLabel = document.createElement("div");
+      groupLabel.className = "dropdown-label";
+      groupLabel.textContent = group;
+      addMenu.appendChild(groupLabel);
+      for (const layout of layouts) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "menu-item";
+        item.title = layout.hint || layout.label;
+        item.innerHTML = `<span class="menu-check"></span><span class="menu-icon qps-layout-icon">${layout.icon}</span><span class="menu-label">${layout.label}</span>`;
+        item.addEventListener("click", async () => {
+          addMenu.classList.add("hidden");
+          await addSlideOfType(layout.id);
+        });
+        addMenu.appendChild(item);
+      }
     }
     addBtn.addEventListener("click", (e) => {
       e.stopPropagation();

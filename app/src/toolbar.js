@@ -370,15 +370,19 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     const slideMode = body.classList.contains("mode-slides");
 
     if (slideMode) {
+      // Slide bar position follows View ▸ Toolbar Position, simplified:
+      // Top -> top-centre dock; anything else (Bottom, At Cursor, unset)
+      // -> bottom-centre dock. It never chases the selected block/cursor
+      // in slide mode (the contextual block bar handles that layer).
       container.classList.remove("hidden");
-      container.classList.add("is-slide-dock");
-      container.classList.remove("is-docked", "is-docked-top");
+      container.classList.remove("is-slide-dock", "is-docked", "is-docked-top");
       container.style.left = "";
       container.style.top = "";
       // Close insert popovers on sync, but leave the Slide menu to its
       // toggle/outside-click handling (sync fires on selection changes).
       insertMenu?.classList.add("hidden");
       slideInsertMenu?.classList.add("hidden");
+      container.classList.add(getDockPosition() === "top" ? "is-docked-top" : "is-docked");
       return;
     }
 
