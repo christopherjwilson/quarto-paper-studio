@@ -208,6 +208,56 @@ export function appCloseChoice({
   });
 }
 
+export function appDirtyCloseChoice({
+  title = "Unsaved Changes",
+  message = "",
+  saveLabel = "Save",
+  discardLabel = "Discard Changes",
+  cancelLabel = "Cancel"
+} = {}) {
+  return new Promise((resolve) => {
+    const { dialog, card } = createBaseDialog({ title, message });
+
+    const footer = document.createElement("div");
+    footer.className = "qps-dialog-footer";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "qps-dialog-btn";
+    cancelBtn.textContent = cancelLabel;
+    cancelBtn.addEventListener("click", () => dialog.close("__cancel__"));
+
+    const discardBtn = document.createElement("button");
+    discardBtn.type = "button";
+    discardBtn.className = "qps-dialog-btn danger";
+    discardBtn.textContent = discardLabel;
+    discardBtn.addEventListener("click", () => dialog.close("__discard__"));
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "qps-dialog-btn primary";
+    saveBtn.textContent = saveLabel;
+    saveBtn.addEventListener("click", () => dialog.close("__save__"));
+
+    footer.appendChild(cancelBtn);
+    footer.appendChild(discardBtn);
+    footer.appendChild(saveBtn);
+    card.appendChild(footer);
+
+    dialog.addEventListener("close", () => {
+      const choice =
+        dialog.returnValue === "__save__" ? "save" :
+        dialog.returnValue === "__discard__" ? "discard" : null;
+      dialog.remove();
+      resolve(choice);
+    });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    saveBtn.focus();
+  });
+}
+
 export function appAlert({
   title = "Notice",
   message = "",

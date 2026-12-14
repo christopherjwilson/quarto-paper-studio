@@ -1,6 +1,6 @@
 // app/src/main.js
 import { EditorView } from "@codemirror/view";
-import { createQuartoEditor, editableCompartment } from "./editor.js";
+import { createQuartoEditor, createQuartoEditorState, editableCompartment } from "./editor.js";
 import { createSlideEditorController, isRevealJsDocument } from "./slide-editor.js";
 import { openMermaidDesignerModal, findMermaidBlockAtPos } from "./mermaid-designer.js";
 import { setBibEntriesEffect } from "./rich-widgets.js";
@@ -9,7 +9,7 @@ import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createMetadataModal } from "./metadata-modal.js";
 import { createAppearanceModal } from "./appearance-modal.js";
-import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice } from "./dialogs.js";
+import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice, appDirtyCloseChoice } from "./dialogs.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
@@ -20,6 +20,82 @@ let modeIndex = 1;
 let savedContent = "";
 let bibEntries = [];
 let view = null;
+
+// --- Tabbed documents (same-workspace scope) ---
+// Each tab owns an EditorState (preserving undo history, selection, folds and
+// bib state), its saved-content baseline, its view mode, and its preview
+// state. The module-level `savedContent`/`bibEntries`/`previewState`/
+// `loadedPreviewUrl` variables are kept synced to the ACTIVE tab so existing
+// call sites that read them continue to work; async operations must capture
+// their tab and write back through the tab record, not the globals.
+let tabs = [];
+let activeTabId = null;
+let tabSeq = 0;
+let activationSeq = 0;
+let editorExtraExtensions = [];
+let slideOwnerTabId = null;
+let renderingTabPath = null;
+
+function findTab(id) {
+  return tabs.find((t) => t.id === id) || null;
+}
+
+function activeTab() {
+  return findTab(activeTabId);
+}
+
+function slideTab() {
+  return findTab(slideOwnerTabId) || activeTab();
+}
+
+function getTabText(tab) {
+  if (!tab) return "";
+  if (tab.id === activeTabId && view) return view.state.doc.toString();
+  return tab.state ? tab.state.doc.toString() : "";
+}
+
+function isTabDirty(tab) {
+  if (!tab) return false;
+  return getTabText(tab) !== tab.savedContent;
+}
+
+function dispatchToTab(tab, spec) {
+  if (!tab) return false;
+  if (tab.id === activeTabId && view) {
+    view.dispatch(spec);
+    tab.state = view.state;
+    return true;
+  }
+  if (tab.state) {
+    const { scrollIntoView, ...stateSpec } = spec || {};
+    tab.state = tab.state.update(stateSpec).state;
+    return true;
+  }
+  return false;
+}
+
+function replaceTabContent(tab, text) {
+  return dispatchToTab(tab, { changes: { from: 0, to: getTabText(tab).length, insert: text } });
+}
+
+function defaultPreviewState() {
+  return {
+    hasDoc: false,
+    htmlExists: false,
+    previewUrl: null,
+    isOutdated: false,
+    isRendering: false,
+    lastError: null,
+    qmdMtimeMs: 0,
+    htmlMtimeMs: 0
+  };
+}
+
+function isWithinDir(root, dir) {
+  if (!root || !dir) return false;
+  const r = String(root).replace(/\/+$/, "");
+  return dir === r || dir.startsWith(r + "/");
+}
 
 const statusEl = document.getElementById("status-text");
 const titleEl = document.getElementById("doc-title");
@@ -45,7 +121,8 @@ function syncRevealJsModeAvailability(docText) {
 }
 
 function setMode(idx) {
-  const docText = view ? view.state.doc.toString() : savedContent;
+  const tab = activeTab();
+  const docText = tab ? getTabText(tab) : savedContent;
   const allowSlides = isRevealJsDocument(docText);
   let targetIdx = idx % MODES.length;
   if (MODES[targetIdx] === "slides" && !allowSlides) {
@@ -71,12 +148,14 @@ function setMode(idx) {
   if (slideEditor) {
     slideEditor.setActive(isSlideMode);
   }
+  if (tab) tab.modeIndex = modeIndex;
+  slideOwnerTabId = isSlideMode && tab ? tab.id : (slideOwnerTabId === (tab && tab.id) ? null : slideOwnerTabId);
 
   if (mode !== "edit" && typeof syncPreviewPane === "function") {
     syncPreviewPane(false);
   }
   if (isSlideMode && !previewState.htmlExists && !previewState.isRendering && typeof renderDocument === "function") {
-    renderDocument({ openPreviewIfHidden: false });
+    renderDocument({ openPreviewIfHidden: false, tabId: tab ? tab.id : undefined });
   }
 }
 
@@ -86,13 +165,21 @@ async function getRenderMtime() {
   return Number(data.lastRenderCompleteAt || 0);
 }
 
-async function refreshBibEntries() {
+async function refreshBibEntries(tabId) {
+  const tab = tabId ? findTab(tabId) : activeTab();
+  if (!tab) return;
   try {
-    const res = await fetch(`${API_BASE}/bib`, { cache: "no-store" });
+    const res = await fetch(`${API_BASE}/bib?path=${encodeURIComponent(tab.path)}`, { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      bibEntries = data.entries || [];
-    if (view) view.dispatch({ effects: setBibEntriesEffect.of(bibEntries) });
+      tab.bibEntries = data.entries || [];
+      if (tab.id === activeTabId) {
+        bibEntries = tab.bibEntries;
+        if (view) {
+          view.dispatch({ effects: setBibEntriesEffect.of(bibEntries) });
+          tab.state = view.state;
+        }
+      }
     }
   } catch {
     // Ignore if no bibliography is configured
@@ -100,7 +187,10 @@ async function refreshBibEntries() {
 }
 
 async function uploadAndInsertImage(file) {
-  if (!view || !file || !hasOpenDoc) return;
+  const tab = activeTab();
+  if (!view || !file || !tab) return;
+  const selAtStart = view.state.selection.main;
+  const insertPos = { from: selAtStart.from, to: selAtStart.to };
   statusEl.textContent = "Uploading figure...";
 
   try {
@@ -114,7 +204,7 @@ async function uploadAndInsertImage(file) {
     const res = await fetch(`${API_BASE}/upload-image`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filename: file.name, dataBase64 })
+      body: JSON.stringify({ filename: file.name, dataBase64, path: tab.path })
     });
     const uploaded = await res.json();
     if (!res.ok) throw new Error(uploaded.error || "Upload failed");
@@ -124,65 +214,92 @@ async function uploadAndInsertImage(file) {
     const slug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "figure";
     const snippet = `\n![${caption}](${uploaded.path}){#fig-${slug}}\n`;
 
-    const { from, to } = view.state.selection.main;
-    view.dispatch({
-      changes: { from, to, insert: snippet },
-      selection: { anchor: from + snippet.length },
+    dispatchToTab(tab, {
+      changes: { from: insertPos.from, to: insertPos.to, insert: snippet },
+      selection: { anchor: insertPos.from + snippet.length },
       scrollIntoView: true
     });
-    view.focus();
-    statusEl.textContent = "Unsaved changes";
+    if (tab.id === activeTabId) {
+      view.focus();
+      statusEl.textContent = "Unsaved changes";
+    }
+    renderTabs();
   } catch (err) {
-    statusEl.textContent = `Upload error: ${err.message}`;
+    if (tab.id === activeTabId) statusEl.textContent = `Upload error: ${err.message}`;
   }
 }
 
-async function saveDocument(opts) {
-  if (!view || !hasOpenDoc) return false;
+async function saveTabById(tabId, opts = {}) {
+  const tab = findTab(tabId) || activeTab();
+  if (!tab || !tab.state) return false;
   const skipAutoRender = Boolean(opts && opts.skipAutoRender === true);
-  const content = view.state.doc.toString();
-  statusEl.textContent = "Saving...";
-  saveBtn.disabled = true;
+  const content = getTabText(tab);
+  const isActive = tab.id === activeTabId;
+  if (isActive) {
+    statusEl.textContent = "Saving...";
+    saveBtn.disabled = true;
+  }
 
   try {
     const res = await fetch(`${API_BASE}/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content })
+      body: JSON.stringify({ content, path: tab.path })
     });
-    if (!res.ok) throw new Error(`Save failed (${res.status})`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Save failed (${res.status})`);
+    }
 
-    savedContent = content;
-    refreshBibEntries();
-  if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
-    statusEl.textContent = "Saved";
+    tab.savedContent = content;
+    refreshBibEntries(tab.id);
+    if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
+    renderTabs();
+
+    if (tab.id === activeTabId) {
+      savedContent = content;
+      const stillDirty = view && view.state.doc.toString() !== content;
+      saveBtn.disabled = !stillDirty;
+      statusEl.textContent = stillDirty ? "Unsaved changes" : "Saved";
+    }
 
     if (!skipAutoRender && typeof isAutoRenderEnabled === "function" && isAutoRenderEnabled()) {
-      await renderDocument({ openPreviewIfHidden: false });
+      await renderDocument({ openPreviewIfHidden: false, tabId: tab.id });
     } else if (typeof fetchPreviewStatus === "function") {
-      await fetchPreviewStatus();
+      await fetchPreviewStatus(tab.id);
     }
     return true;
   } catch (err) {
-    statusEl.textContent = `Error: ${err.message}`;
-    saveBtn.disabled = false;
+    if (tab.id === activeTabId) {
+      statusEl.textContent = `Error: ${err.message}`;
+      saveBtn.disabled = false;
+    }
+    renderTabs();
     return false;
   }
 }
 
-function ensureBibliographyInYaml(bibFile) {
-  if (!view || !bibFile) return;
-  const current = view.state.doc.toString();
+async function saveDocument(opts) {
+  const tab = activeTab();
+  if (!tab) return false;
+  return saveTabById(tab.id, opts || {});
+}
+
+function ensureBibliographyInYaml(bibFile, tabArg) {
+  const tab = tabArg || activeTab();
+  if (!tab || !bibFile) return;
+  const current = getTabText(tab);
   const parts = splitFrontmatter(current);
   const fields = parseYamlFields(parts.frontmatter);
   if (fields.bibliography && fields.bibliography.trim()) return;
 
   const nextFm = updateYamlFields(parts.frontmatter, { bibliography: bibFile });
   const nextDoc = joinFrontmatter(nextFm, parts.body);
-  const pos = view.state.selection.main.head;
+  const isActive = tab.id === activeTabId && view;
+  const pos = isActive ? view.state.selection.main.head : current.length;
   const delta = nextDoc.length - current.length;
-  view.dispatch({
-    changes: { from: 0, to: view.state.doc.length, insert: nextDoc },
+  dispatchToTab(tab, {
+    changes: { from: 0, to: current.length, insert: nextDoc },
     selection: { anchor: Math.max(0, pos + delta) }
   });
 }
@@ -199,81 +316,94 @@ async function searchZoteroEntries(query) {
 }
 
 async function syncZoteroKey(citekey) {
+  const tab = activeTab();
+  if (!tab) return;
   statusEl.textContent = `Syncing @${citekey} from Zotero...`;
   try {
     const res = await fetch(`${API_BASE}/zotero/sync`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ citekey })
+      body: JSON.stringify({ citekey, path: tab.path })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Sync failed");
-    ensureBibliographyInYaml(data.bibFile);
-    await refreshBibEntries();
-    statusEl.textContent = data.addedKeys?.length ? `Synced @${citekey} to ${data.bibFile}` : "Unsaved changes";
+    ensureBibliographyInYaml(data.bibFile, tab);
+    await refreshBibEntries(tab.id);
+    if (tab.id === activeTabId) {
+      statusEl.textContent = data.addedKeys?.length ? `Synced @${citekey} to ${data.bibFile}` : "Unsaved changes";
+    }
+    renderTabs();
   } catch (err) {
-    statusEl.textContent = `Zotero sync error: ${err.message}`;
+    if (tab.id === activeTabId) statusEl.textContent = `Zotero sync error: ${err.message}`;
   }
 }
 
 async function insertZoteroCayw() {
-  if (!view || !hasOpenDoc) return;
+  const tab = activeTab();
+  if (!view || !tab) return;
+  const selAtStart = view.state.selection.main;
+  const insertPos = { from: selAtStart.from, to: selAtStart.to };
   statusEl.textContent = "Waiting for Zotero picker...";
   try {
-    const res = await fetch(`${API_BASE}/zotero/cayw`, { cache: "no-store" });
+    const res = await fetch(`${API_BASE}/zotero/cayw?path=${encodeURIComponent(tab.path)}`, { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Zotero not reachable");
     if (data.cancelled || !data.citation) {
-      statusEl.textContent = "Ready";
+      if (tab.id === activeTabId) statusEl.textContent = "Ready";
       return;
     }
 
-    const { from, to } = view.state.selection.main;
-    view.dispatch({
-      changes: { from, to, insert: data.citation },
-      selection: { anchor: from + data.citation.length },
+    dispatchToTab(tab, {
+      changes: { from: insertPos.from, to: insertPos.to, insert: data.citation },
+      selection: { anchor: insertPos.from + data.citation.length },
       scrollIntoView: true
     });
-    view.focus();
 
-    ensureBibliographyInYaml(data.bibFile);
-    await refreshBibEntries();
-    statusEl.textContent = data.addedKeys?.length
-      ? `Inserted & synced ${data.addedKeys.length} ref(s) to ${data.bibFile}`
-      : "Unsaved changes";
+    ensureBibliographyInYaml(data.bibFile, tab);
+    await refreshBibEntries(tab.id);
+    if (tab.id === activeTabId) {
+      view.focus();
+      statusEl.textContent = data.addedKeys?.length
+        ? `Inserted & synced ${data.addedKeys.length} ref(s) to ${data.bibFile}`
+        : "Unsaved changes";
+    }
+    renderTabs();
   } catch (err) {
-    statusEl.textContent = "Zotero unavailable";
+    if (tab.id === activeTabId) statusEl.textContent = "Zotero unavailable";
     await appAlert({ title: "Zotero Connection Error", message: `Could not reach Zotero Better BibTeX on port 23119.\nMake sure Zotero is open with Better BibTeX installed.\n\n(${err.message})` });
   }
 }
 
 async function openDiagramDesignerForEditor(targetPos = null) {
-  if (!view || !hasOpenDoc) return;
-  const docText = view.state.doc.toString();
+  const tab = activeTab();
+  if (!view || !tab) return;
+  const docText = getTabText(tab);
   const lookupPos = typeof targetPos === "number" ? targetPos : view.state.selection.main.head;
   const existing = findMermaidBlockAtPos(docText, lookupPos);
+  const selAtOpen = view.state.selection.main;
 
   await openMermaidDesignerModal({
     initialBlock: existing ? existing.blockText : "",
     saveLabel: existing ? "Update Diagram" : "Insert Diagram",
     async onSave(fencedBlock) {
       if (existing) {
-        view.dispatch({
+        dispatchToTab(tab, {
           changes: { from: existing.from, to: existing.to, insert: fencedBlock },
           selection: { anchor: existing.from + fencedBlock.length },
           scrollIntoView: true
         });
       } else {
-        const { from, to } = view.state.selection.main;
-        const prefix = from > 0 && view.state.sliceDoc(from - 1, from) !== "\n" ? "\n\n" : "\n";
+        const { from, to } = selAtOpen;
+        const prefix = from > 0 && docText.slice(from - 1, from) !== "\n" ? "\n\n" : "\n";
         const text = `${prefix}${fencedBlock}\n`;
-        view.dispatch({
+        dispatchToTab(tab, {
           changes: { from, to, insert: text },
           selection: { anchor: from + text.length },
           scrollIntoView: true
         });
       }
-      view.focus();
+      if (tab.id === activeTabId) view.focus();
+      renderTabs();
     }
   });
 }
@@ -319,10 +449,12 @@ function hasWorkspace() {
   return Boolean(workspaceDir);
 }
 
-// Seam for future tabs: today there is exactly one open document, so closing
-// it is always closing the last one. Tabs will replace this with a count.
 function isLastOpenDocument() {
-  return hasOpenDoc;
+  return tabs.length <= 1;
+}
+
+function anyTabDirty() {
+  return tabs.some((t) => isTabDirty(t));
 }
 
 function deriveWorkspaceDir(docPath) {
@@ -340,10 +472,15 @@ function folderLabel(dir) {
 
 function enterNoDocumentState(nextWorkspaceDir = null) {
   docLoadSeq++;
+  activationSeq++;
+  tabs = [];
+  activeTabId = null;
+  slideOwnerTabId = null;
   hasOpenDoc = false;
   workspaceDir = nextWorkspaceDir || null;
   savedContent = "";
   bibEntries = [];
+  if (slideEditor) slideEditor.setActive(false);
 
   if (view) {
     view.dispatch({
@@ -373,17 +510,11 @@ function enterNoDocumentState(nextWorkspaceDir = null) {
   }
 
   saveBtn.disabled = true;
-  previewState = {
-    hasDoc: false,
-    htmlExists: false,
-    previewUrl: null,
-    isOutdated: false,
-    isRendering: false,
-    lastError: null
-  };
+  previewState = defaultPreviewState();
   loadedPreviewUrl = null;
   if (previewFrame) previewFrame.src = "about:blank";
 
+  renderTabs();
   setMode(1);
   outline.render();
   if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
@@ -394,39 +525,263 @@ function enterNoDocumentState(nextWorkspaceDir = null) {
 
 let docLoadSeq = 0;
 
-async function loadDocumentIntoEditor({ path: docPath, content }) {
-  const seq = ++docLoadSeq;
-  hasOpenDoc = true;
-  workspaceDir = deriveWorkspaceDir(docPath) || workspaceDir;
-  document.body.classList.remove("no-doc", "workspace-retained");
-  savedContent = content || "";
-  titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
-  titleEl.title = docPath || "";
-  welcomeScreen.classList.add("hidden");
+function createTabState(tab, initialDoc) {
+  return createQuartoEditorState({
+    initialDoc: initialDoc || "",
+    onDocChange(current) {
+      handleEditorDocChange(tab.id, current);
+    },
+    extraExtensions: editorExtraExtensions
+  });
+}
 
-  syncRevealJsModeAvailability(savedContent);
-  // Open Reveal.js decks directly in exclusive Slide Editor mode; open papers in Edit mode
-  setMode(isRevealJsDocument(savedContent) ? MODES.indexOf("slides") : 1);
+function handleEditorDocChange(tabId, current) {
+  const tab = findTab(tabId);
+  if (!tab) return;
+  if (tab.id === activeTabId) {
+    syncRevealJsModeAvailability(current);
+    const dirty = current !== tab.savedContent;
+    saveBtn.disabled = !dirty;
+    statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
+  }
+  renderTabs();
+}
+
+function deactivateActiveTab() {
+  const tab = activeTab();
+  if (!tab || !view) return;
+  tab.state = view.state;
+  tab.savedContent = savedContent;
+  tab.bibEntries = bibEntries;
+  tab.previewState = { ...previewState };
+  tab.loadedPreviewUrl = loadedPreviewUrl;
+  tab.modeIndex = modeIndex;
+  try { tab.scrollTop = view.scrollDOM.scrollTop || 0; } catch {}
+  try {
+    if (previewFrame && previewFrame.contentWindow) {
+      tab.previewScrollY = previewFrame.contentWindow.scrollY || 0;
+    }
+  } catch {}
+}
+
+async function syncServerActiveTab(tab) {
+  if (!tab) return;
+  try {
+    await fetch(`${API_BASE}/documents/activate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tab.path, workspaceDir: tab.workspaceDir || workspaceDir || undefined })
+    });
+  } catch {}
+}
+
+async function activateTab(tabId, opts = {}) {
+  const target = findTab(tabId);
+  if (!target) return null;
+  const outgoing = activeTab();
+  if (outgoing && outgoing.id !== target.id && MODES[modeIndex] === "slides" && slideEditor) {
+    slideEditor.setActive(false);
+    try { await slideEditor.flushPendingEdits(); } catch {}
+  }
+  if (outgoing && outgoing.id === target.id) {
+    // Already active, but its stored state may have been replaced (e.g.
+    // create-overwrite reload): swap it into the view if it differs.
+    if (view && target.state && view.state !== target.state) {
+      view.setState(target.state);
+      target.state = view.state;
+    }
+    renderTabs();
+    return target;
+  }
+
+  deactivateActiveTab();
+  activeTabId = target.id;
+  activationSeq++;
+  const seq = activationSeq;
+  docLoadSeq++;
+
+  hasOpenDoc = true;
+  workspaceDir = target.workspaceDir || workspaceDir || deriveWorkspaceDir(target.path);
+  savedContent = target.savedContent || "";
+  bibEntries = target.bibEntries || [];
+  previewState = { ...defaultPreviewState(), ...(target.previewState || {}) };
+  loadedPreviewUrl = target.loadedPreviewUrl || null;
+
+  document.body.classList.remove("no-doc", "workspace-retained");
+  welcomeScreen.classList.add("hidden");
+  const emptyScreen = document.getElementById("workspace-empty-screen");
+  if (emptyScreen) emptyScreen.classList.add("hidden");
+
+  titleEl.textContent = (target.path || "").split("/").pop() || "Quarto Paper Studio";
+  titleEl.title = target.path || "";
+
+  if (view && target.state) {
+    view.setState(target.state);
+    target.state = view.state;
+  }
+
+  // Restore this tab's layout mode (decks reopen in Slide Editor, papers in Edit).
+  const docText = savedContent;
+  const desiredMode = typeof target.modeIndex === "number"
+    ? target.modeIndex
+    : (isRevealJsDocument(docText) ? MODES.indexOf("slides") : 1);
+  syncRevealJsModeAvailability(docText);
+  setMode(desiredMode);
+
+  const dirty = isTabDirty(target);
+  saveBtn.disabled = !dirty;
+  statusEl.textContent = dirty ? "Unsaved changes" : "Ready";
 
   if (view) {
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: savedContent },
-      selection: { anchor: 0 }
+    const scrollTop = target.scrollTop || 0;
+    requestAnimationFrame(() => {
+      if (activeTabId !== target.id || !view) return;
+      view.requestMeasure();
+      try { view.scrollDOM.scrollTop = scrollTop; } catch {}
+      if (opts.focus !== false) view.focus();
     });
   }
 
-  saveBtn.disabled = true;
   outline.render();
-  statusEl.textContent = "Ready";
-
-  refreshBibEntries();
+  renderTabs();
+  if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
+  refreshBibEntries(target.id);
+  syncServerActiveTab(target);
   if (typeof preloadExistingPreviewInBackground === "function") {
     preloadExistingPreviewInBackground(seq);
   }
+  return target;
 }
 
-async function confirmDiscardIfDirty() {
-  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
+function reloadTabContent(tab, content) {
+  if (!tab) return;
+  tab.savedContent = content || "";
+  tab.previewState = defaultPreviewState();
+  tab.loadedPreviewUrl = null;
+  tab.scrollTop = 0;
+  tab.modeIndex = undefined;
+  tab.state = createTabState(tab, content || "");
+  if (tab.id === activeTabId) {
+    savedContent = tab.savedContent;
+    previewState = defaultPreviewState();
+    loadedPreviewUrl = null;
+  }
+}
+
+async function unregisterDocumentPath(docPath) {
+  try {
+    await fetch(`${API_BASE}/file/close`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: docPath })
+    });
+  } catch {}
+}
+
+async function rollbackServerActive() {
+  const cur = activeTab();
+  if (cur) await syncServerActiveTab(cur);
+}
+
+async function closeAllTabsForWorkspaceSwitch() {
+  const snapshot = [...tabs];
+  for (const tab of snapshot) {
+    if (isTabDirty(tab)) {
+      const choice = await appDirtyCloseChoice({
+        title: "Unsaved Changes",
+        message: `"${tab.path.split("/").pop()}" has unsaved changes. Save before switching workspace?`,
+        saveLabel: "Save",
+        discardLabel: "Discard Changes"
+      });
+      if (!choice) return false;
+      if (choice === "save") {
+        const ok = await saveTabById(tab.id, { skipAutoRender: true });
+        if (!ok) return false;
+      }
+    }
+    await unregisterDocumentPath(tab.path);
+  }
+  tabs = [];
+  activeTabId = null;
+  slideOwnerTabId = null;
+  hasOpenDoc = false;
+  return true;
+}
+
+async function openTabFromResponse(data, opts = {}) {
+  if (!data || !data.path) return null;
+  const docPath = data.path;
+  const docDir = deriveWorkspaceDir(docPath);
+  const existing = tabs.find((t) => t.path === docPath);
+
+  if (existing && !opts.reload) {
+    await activateTab(existing.id);
+    return existing;
+  }
+
+  // Same-workspace scope: a document outside the current workspace folder
+  // switches workspace (closing current tabs) rather than adding a tab.
+  if (!existing && tabs.length > 0 && workspaceDir && docDir && !isWithinDir(workspaceDir, docDir)) {
+    const ok = await appConfirm({
+      title: "Switch Workspace Folder",
+      message: `This file is in a different folder (${folderLabel(docDir)}). Switching workspace will close the currently open document tabs. Continue?`,
+      confirmLabel: "Switch Workspace",
+      danger: true
+    });
+    if (!ok) {
+      await unregisterDocumentPath(docPath);
+      await rollbackServerActive();
+      renderTabs();
+      return null;
+    }
+    if (!(await closeAllTabsForWorkspaceSwitch())) {
+      await unregisterDocumentPath(docPath);
+      await rollbackServerActive();
+      renderTabs();
+      return null;
+    }
+    workspaceDir = docDir;
+  }
+
+  if (existing && opts.reload) {
+    reloadTabContent(existing, data.content || "");
+    await activateTab(existing.id);
+    refreshBibEntries(existing.id);
+    renderTabs();
+    if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
+    return existing;
+  }
+
+  const tab = {
+    id: `tab-${++tabSeq}`,
+    path: docPath,
+    projectDir: docDir,
+    workspaceDir: workspaceDir || docDir,
+    savedContent: data.content || "",
+    bibEntries: [],
+    previewState: defaultPreviewState(),
+    loadedPreviewUrl: null,
+    scrollTop: 0,
+    modeIndex: undefined,
+    state: null
+  };
+  tab.state = createTabState(tab, data.content || "");
+  tabs.push(tab);
+  if (!workspaceDir) workspaceDir = tab.workspaceDir;
+
+  await activateTab(tab.id);
+  renderTabs();
+  if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
+  return tab;
+}
+
+async function loadDocumentIntoEditor(data) {
+  return openTabFromResponse(data);
+}
+
+async function confirmDiscardIfDirty(tabArg) {
+  const tab = tabArg ? findTab(tabArg) : activeTab();
+  if (tab && isTabDirty(tab)) {
     return await appConfirm({
       title: "Unsaved Changes",
       message: "You have unsaved changes. Discard them and continue?",
@@ -437,37 +792,169 @@ async function confirmDiscardIfDirty() {
   return true;
 }
 
-async function closeActiveDocument() {
-  fileMenu.classList.add("hidden");
-  if (!hasOpenDoc) return;
-  if (!(await confirmDiscardIfDirty())) return;
+// --- Tab strip UI ---
+
+function renderTabs() {
+  const strip = document.getElementById("tab-strip");
+  const list = document.getElementById("tab-list");
+  if (!strip || !list) return;
+  strip.classList.toggle("hidden", tabs.length === 0);
+  list.innerHTML = "";
+
+  const basenames = new Map();
+  for (const t of tabs) {
+    const base = (t.path || "").split("/").pop() || "Untitled";
+    basenames.set(base, (basenames.get(base) || 0) + 1);
+  }
+
+  for (const tab of tabs) {
+    const base = (tab.path || "").split("/").pop() || "Untitled";
+    const dup = basenames.get(base) > 1;
+    const label = dup ? `${folderLabel(deriveWorkspaceDir(tab.path))}/${base}` : base;
+    const dirty = isTabDirty(tab);
+    const ps = tab.previewState || {};
+    const isActive = tab.id === activeTabId;
+
+    const el = document.createElement("div");
+    el.className = "doc-tab" + (isActive ? " active" : "") + (dirty ? " is-dirty" : "");
+    el.setAttribute("role", "tab");
+    el.setAttribute("aria-selected", String(isActive));
+    el.tabIndex = isActive ? 0 : -1;
+    el.title = tab.path || "";
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "doc-tab-label";
+    labelEl.textContent = label;
+    el.appendChild(labelEl);
+
+    if (ps.isRendering || renderingTabPath === tab.path) {
+      const dot = document.createElement("span");
+      dot.className = "doc-tab-rendering-dot";
+      dot.title = "Rendering...";
+      el.appendChild(dot);
+    } else if (ps.lastError) {
+      const dot = document.createElement("span");
+      dot.className = "doc-tab-error-dot";
+      dot.title = "Last render failed";
+      el.appendChild(dot);
+    } else if (dirty) {
+      const dot = document.createElement("span");
+      dot.className = "doc-tab-dirty-dot";
+      dot.title = "Unsaved changes";
+      el.appendChild(dot);
+    } else if (ps.isOutdated || (tab.id === activeTabId && previewState.isOutdated)) {
+      const dot = document.createElement("span");
+      dot.className = "doc-tab-outdated-dot";
+      dot.title = "Preview is outdated";
+      el.appendChild(dot);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "doc-tab-close";
+    closeBtn.textContent = "×";
+    closeBtn.title = `Close ${base}`;
+    closeBtn.setAttribute("aria-label", `Close ${base}`);
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTabById(tab.id);
+    });
+    el.appendChild(closeBtn);
+
+    el.addEventListener("click", () => { activateTab(tab.id); });
+    el.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        closeTabById(tab.id);
+      }
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        activateTab(tab.id);
+      }
+    });
+
+    list.appendChild(el);
+  }
+}
+
+async function closeTabById(tabId) {
+  fileMenu?.classList.add("hidden");
+  const tab = findTab(tabId);
+  if (!tab) return false;
+
+  if (isTabDirty(tab)) {
+    const base = tab.path.split("/").pop() || "this document";
+    const choice = await appDirtyCloseChoice({
+      title: "Unsaved Changes",
+      message: `"${base}" has unsaved changes. Save before closing?`,
+      saveLabel: "Save",
+      discardLabel: "Discard Changes"
+    });
+    if (!choice) return false;
+    if (choice === "save") {
+      const ok = await saveTabById(tab.id, { skipAutoRender: true });
+      if (!ok) return false;
+    }
+  }
+
+  const wasActive = tab.id === activeTabId;
+  const wasLast = isLastOpenDocument();
 
   let closeFolder = false;
-  if (isLastOpenDocument() && workspaceDir) {
+  if (wasLast && workspaceDir) {
     const choice = await appCloseChoice({
       title: "Close Document",
-      message: `Close ${(titleEl.textContent || "this document").trim()}? Also close the workspace folder ${folderLabel(workspaceDir)}?`,
+      message: `Close ${(tab.path.split("/").pop() || "this document")}? Also close the workspace folder ${folderLabel(workspaceDir)}?`,
       fileLabel: "Close Document",
       folderLabel: "Close Document & Folder"
     });
-    if (!choice) return;
+    if (!choice) return false;
     closeFolder = choice === "folder";
   }
 
+  // Let any pending slide edits for this deck land on its own buffer first.
+  if (wasActive && MODES[modeIndex] === "slides" && slideEditor) {
+    slideEditor.setActive(false);
+    try { await slideEditor.flushPendingEdits(); } catch {}
+  }
+
   try {
-    statusEl.textContent = "Closing document...";
+    if (wasActive) statusEl.textContent = "Closing document...";
     const res = await fetch(`${API_BASE}/file/close`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ closeFolder })
+      body: JSON.stringify({ path: tab.path, closeFolder })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    enterNoDocumentState(closeFolder ? null : data.projectDir || workspaceDir);
+
+    const idx = tabs.findIndex((t) => t.id === tab.id);
+    tabs = tabs.filter((t) => t.id !== tab.id);
+
+    if (wasLast) {
+      enterNoDocumentState(closeFolder ? null : data.workspaceDir || data.projectDir || workspaceDir);
+    } else if (wasActive) {
+      const neighbor = tabs[Math.min(idx, tabs.length - 1)];
+      if (neighbor) await activateTab(neighbor.id);
+    } else {
+      renderTabs();
+    }
+    renderTabs();
+    if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
+    return true;
   } catch (err) {
-    statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
+    if (wasActive) statusEl.textContent = "Ready";
     await appAlert({ title: "Close Document Failed", message: `Could not close document:\n${err.message}` });
+    return false;
   }
+}
+
+async function closeActiveTab() {
+  const tab = activeTab();
+  if (!tab) return;
+  await closeTabById(tab.id);
 }
 
 async function closeWorkspaceFolder() {
@@ -499,14 +986,15 @@ async function closeWorkspaceFolder() {
 
 async function handleFileAction(endpoint, payload = {}) {
   fileMenu.classList.add("hidden");
-  if (!(await confirmDiscardIfDirty())) return;
 
   statusEl.textContent = "Waiting for file dialog...";
   try {
+    const body = { ...payload };
+    if (workspaceDir && body.workspaceDir === undefined) body.workspaceDir = workspaceDir;
     const res = await fetch(`${API_BASE}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(body)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -514,7 +1002,7 @@ async function handleFileAction(endpoint, payload = {}) {
       statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
       return;
     }
-    await loadDocumentIntoEditor(data);
+    await openTabFromResponse(data);
   } catch (err) {
     statusEl.textContent = `File error: ${err.message}`;
     await appAlert({ title: "File Error", message: `Could not open/create file:\n${err.message}` });
@@ -606,7 +1094,14 @@ if (viewMenuBtn && viewMenu) {
 
 document.addEventListener("click", closeAllMenus);
 
-document.getElementById("btn-close-doc")?.addEventListener("click", closeActiveDocument);
+document.getElementById("btn-close-doc")?.addEventListener("click", closeActiveTab);
+document.getElementById("btn-new-tab")?.addEventListener("click", () => {
+  if (workspaceDir && typeof window.__qpsOpenFilesSidebar === "function") {
+    window.__qpsOpenFilesSidebar();
+  } else {
+    handleFileAction("/file/open");
+  }
+});
 document.getElementById("btn-close-workspace")?.addEventListener("click", closeWorkspaceFolder);
 document.getElementById("workspace-empty-open-workspace")?.addEventListener("click", () => {
   if (typeof window.__qpsOpenFilesSidebar === "function") window.__qpsOpenFilesSidebar();
@@ -628,15 +1123,25 @@ slideEditor = createSlideEditorController({
   API_BASE,
   previewFrame,
   previewPane: document.getElementById("preview-pane"),
-  getQmd: () => (view ? view.state.doc.toString() : savedContent),
+  getQmd: () => {
+    const tab = slideTab();
+    return tab ? getTabText(tab) : savedContent;
+  },
+  getDocPath: () => {
+    const tab = slideTab();
+    return tab ? tab.path : "";
+  },
   async applyQmdUpdate(nextQmd, opts = {}) {
-    if (!view || !hasOpenDoc) return;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: nextQmd }
-    });
-    const ok = await saveDocument({ skipAutoRender: true });
+    const tab = slideTab();
+    if (!tab) return;
+    replaceTabContent(tab, nextQmd);
+    const ok = await saveTabById(tab.id, { skipAutoRender: true });
     if (ok && opts.autoRender && typeof renderDocument === "function") {
-      await renderDocument({ openPreviewIfHidden: false });
+      await renderDocument({ openPreviewIfHidden: false, tabId: tab.id });
+    }
+    if (tab.id === activeTabId) {
+      // Saved baseline lives on the tab; keep the synced global current.
+      savedContent = tab.savedContent;
     }
   },
   appConfirm,
@@ -683,31 +1188,32 @@ async function init() {
       }
     });
 
+    editorExtraExtensions = [
+      createAcademicAutocomplete({
+        getBibEntries: () => {
+          const tab = activeTab();
+          return tab ? (tab.bibEntries || []) : bibEntries;
+        },
+        searchZotero: searchZoteroEntries,
+        onSelectZoteroKey: syncZoteroKey
+      }),
+      outlineListener,
+      imageDropPasteHandler
+    ];
+
+    // One mounted view; per-tab EditorStates are swapped in via setState().
     view = createQuartoEditor({
       parent: editorHost,
-      initialDoc: data.content || "",
-      onDocChange(current) {
-        if (!hasOpenDoc) return;
-        syncRevealJsModeAvailability(current);
-        const dirty = current !== savedContent;
-        saveBtn.disabled = !dirty;
-        statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
-      },
-      extraExtensions: [
-        createAcademicAutocomplete({
-          getBibEntries: () => bibEntries,
-          searchZotero: searchZoteroEntries,
-          onSelectZoteroKey: syncZoteroKey
-        }),
-        outlineListener,
-        imageDropPasteHandler
-      ]
+      initialDoc: "",
+      onDocChange() {},
+      extraExtensions: editorExtraExtensions
     });
 
     if (data.open === false || !data.path) {
-      enterNoDocumentState(data.projectDir || null);
+      enterNoDocumentState(data.workspaceDir || data.projectDir || null);
     } else {
-      await loadDocumentIntoEditor(data);
+      workspaceDir = data.workspaceDir || deriveWorkspaceDir(data.path);
+      await openTabFromResponse(data);
     }
   } catch (err) {
     statusEl.textContent = `Load error: ${err.message}`;
@@ -754,9 +1260,21 @@ saveBtn.addEventListener("click", saveDocument);
 if (modeBtn) modeBtn.addEventListener("click", () => setMode(modeIndex + 1));
 
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") {
     e.preventDefault();
     if (!saveBtn.disabled) saveDocument();
+  } else if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+    if (tabs.length < 2) return;
+    e.preventDefault();
+    const idx = tabs.findIndex((t) => t.id === activeTabId);
+    const dir = e.key === "PageUp" ? -1 : 1;
+    const next = tabs[(idx + dir + tabs.length) % tabs.length];
+    if (next) activateTab(next.id);
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
+    // Best effort: some browsers reserve Ctrl+W and will close the window tab.
+    if (!activeTab()) return;
+    e.preventDefault();
+    closeActiveTab();
   } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
     e.preventDefault();
     setMode(modeIndex + 1);
@@ -770,7 +1288,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
+  if (anyTabDirty() || (hasOpenDoc && view && view.state.doc.toString() !== savedContent)) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -781,37 +1299,40 @@ const pdfBtn = document.getElementById("btn-pdf");
 const docxBtn = document.getElementById("btn-docx");
 const stopBtn = document.getElementById("btn-stop");
 
+let metaModalTabId = null;
 const metaModal = createMetadataModal({
   async onSave(updates) {
-    if (!view || !hasOpenDoc) return;
-    const current = view.state.doc.toString();
+    const tab = findTab(metaModalTabId) || activeTab();
+    if (!tab) return;
+    const current = getTabText(tab);
     const parts = splitFrontmatter(current);
     const nextFm = updateYamlFields(parts.frontmatter, updates);
     const nextDoc = joinFrontmatter(nextFm, parts.body);
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: nextDoc }
-    });
-    await saveDocument();
+    replaceTabContent(tab, nextDoc);
+    await saveTabById(tab.id);
   }
 });
 
 metaBtn.addEventListener("click", () => {
-  if (!view || !hasOpenDoc) return;
-  const parts = splitFrontmatter(view.state.doc.toString());
+  const tab = activeTab();
+  if (!view || !tab) return;
+  metaModalTabId = tab.id;
+  const parts = splitFrontmatter(getTabText(tab));
   metaModal.open(parseYamlFields(parts.frontmatter));
 });
 
 async function exportDoc(format) {
-  if (!view || !hasOpenDoc) return;
-  if (view.state.doc.toString() !== savedContent) {
-    await saveDocument();
+  const tab = activeTab();
+  if (!view || !tab) return;
+  if (isTabDirty(tab)) {
+    await saveTabById(tab.id);
   }
   statusEl.textContent = `Exporting ${format.toUpperCase()}...`;
   try {
     const res = await fetch(`${API_BASE}/export`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ format })
+      body: JSON.stringify({ format, path: tab.path })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Export failed (${res.status})`);
@@ -826,10 +1347,10 @@ pdfBtn?.addEventListener("click", () => exportDoc("typst"));
 docxBtn?.addEventListener("click", () => exportDoc("docx"));
 
 stopBtn.addEventListener("click", async () => {
-  if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
-    if (!(await appConfirm({ title: "Stop Server", message: "You have unsaved edits. Stop server anyway?", confirmLabel: "Stop Server", danger: true }))) return;
+  const dirtyCount = tabs.filter((t) => isTabDirty(t)).length;
+  if (dirtyCount > 0) {
+    if (!(await appConfirm({ title: "Stop Server", message: `You have unsaved edits in ${dirtyCount} document${dirtyCount === 1 ? "" : "s"}. Stop server anyway?`, confirmLabel: "Stop Server", danger: true }))) return;
   }
-  savedContent = view ? view.state.doc.toString() : savedContent;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
   statusEl.textContent = "Server stopped";
   stoppedOverlay.classList.remove("hidden");
@@ -893,14 +1414,18 @@ async function refreshGitDiffPreview(overrideFile = null) {
   const targetLabelEl = document.getElementById("git-diff-target-label");
   if (!diffSection || !changedFilesEl || !diffViewerEl) return;
 
-  const isDirty = Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+  const gitTab = findTab(gitModalTabId) || activeTab();
+  const isDirty = Boolean(gitTab && isTabDirty(gitTab));
   if (unsavedBanner) {
     unsavedBanner.classList.toggle("hidden", !isDirty);
   }
 
   try {
     const fileParam = overrideFile || selectedGitDiffFile;
-    const qs = fileParam ? `?file=${encodeURIComponent(fileParam)}` : "";
+    const params = new URLSearchParams();
+    if (gitTab) params.set("path", gitTab.path);
+    if (fileParam) params.set("file", fileParam);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     const res = await fetch(`${API_BASE}/git/diff${qs}`, { cache: "no-store" });
     const data = await res.json();
     if (!res.ok || !data.isRepo) {
@@ -962,14 +1487,26 @@ function syncGitHistoryTabUI() {
   }
 }
 
+let gitModalTabId = null;
+
 async function refreshGitHistoryModal(skipDiffRefresh = false) {
   if (!gitStatusEl || !gitCommitList) return;
+  const gitTab = activeTab();
+  gitModalTabId = gitTab ? gitTab.id : null;
   gitStatusEl.textContent = "Checking repository status...";
   gitCommitList.innerHTML = "";
   const diffSection = document.getElementById("git-diff-section");
   const tabsEl = document.getElementById("git-history-tabs");
+  if (!gitTab) {
+    gitStatusEl.textContent = "Open or create a .qmd document first.";
+    gitInitPanel?.classList.add("hidden");
+    gitCommitPanel?.classList.add("hidden");
+    document.getElementById("btn-git-gitignore")?.classList.add("hidden");
+    tabsEl?.classList.add("hidden");
+    return;
+  }
   try {
-    const stRes = await fetch(`${API_BASE}/git/status`, { cache: "no-store" });
+    const stRes = await fetch(`${API_BASE}/git/status?path=${encodeURIComponent(gitTab.path)}`, { cache: "no-store" });
     const st = await stRes.json();
     const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
     if (!st.hasDoc) {
@@ -1002,7 +1539,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       await refreshGitDiffPreview();
     }
 
-    const histRes = await fetch(`${API_BASE}/git/history?scope=${encodeURIComponent(activeGitHistoryScope)}`, { cache: "no-store" });
+    const histRes = await fetch(`${API_BASE}/git/history?scope=${encodeURIComponent(activeGitHistoryScope)}&path=${encodeURIComponent(gitTab.path)}`, { cache: "no-store" });
     const hist = await histRes.json();
     const commits = hist.commits || [];
     if (!commits.length) {
@@ -1033,18 +1570,15 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
           const rRes = await fetch(`${API_BASE}/git/restore`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ hash: c.hash })
+            body: JSON.stringify({ hash: c.hash, path: gitTab.path })
           });
           const rData = await rRes.json();
           if (!rRes.ok || !rData.ok) {
             await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
             return;
           }
-          if (view) {
-            view.dispatch({
-              changes: { from: 0, to: view.state.doc.length, insert: rData.content }
-            });
-          }
+          replaceTabContent(gitTab, rData.content);
+          renderTabs();
           gitModal?.classList.add("hidden");
         });
         row.appendChild(restoreBtn);
@@ -1080,7 +1614,12 @@ if (gitCloseBtn && gitModal) {
 
 if (gitInitBtn) {
   gitInitBtn.addEventListener("click", async () => {
-    const res = await fetch(`${API_BASE}/git/init`, { method: "POST" });
+    const gitTab = findTab(gitModalTabId) || activeTab();
+    const res = await fetch(`${API_BASE}/git/init`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: gitTab ? gitTab.path : undefined })
+    });
     const data = await res.json();
     if (!res.ok || !data.ok) {
       await appAlert({ title: "Git Init Failed", message: `Could not initialize Git repository: ${data.error || "Unknown error"}` });
@@ -1093,7 +1632,12 @@ if (gitInitBtn) {
 const gitIgnoreBtnEl = document.getElementById("btn-git-gitignore");
 if (gitIgnoreBtnEl) {
   gitIgnoreBtnEl.addEventListener("click", async () => {
-    const res = await fetch(`${API_BASE}/git/gitignore`, { method: "POST" });
+    const gitTab = findTab(gitModalTabId) || activeTab();
+    const res = await fetch(`${API_BASE}/git/gitignore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: gitTab ? gitTab.path : undefined })
+    });
     const data = await res.json();
     if (!res.ok || !data.ok) {
       await appAlert({ title: "Update .gitignore Failed", message: `Could not update .gitignore: ${data.error || "Unknown error"}` });
@@ -1111,14 +1655,15 @@ if (gitIgnoreBtnEl) {
 }
 
 async function runGitCommit(scope) {
-  if (typeof saveDocument === "function") {
-    await saveDocument();
+  const gitTab = findTab(gitModalTabId) || activeTab();
+  if (gitTab && isTabDirty(gitTab)) {
+    await saveTabById(gitTab.id, { skipAutoRender: true });
   }
   const message = gitCommitNote ? gitCommitNote.value : "";
   const res = await fetch(`${API_BASE}/git/commit`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, scope })
+    body: JSON.stringify({ message, scope, path: gitTab ? gitTab.path : undefined })
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
@@ -1265,17 +1810,18 @@ function syncAutoRenderMenuLabel() {
 }
 
 function isEditorDirty() {
-  return Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+  const tab = activeTab();
+  return tab ? isTabDirty(tab) : Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
 }
 
 function updatePreviewIndicators() {
   renderBtn?.addEventListener("mousedown", () => slideEditor?.captureSlideRestore());
   if (renderBtn) {
-    renderBtn.disabled = !hasOpenDoc || previewState.isRendering;
+    renderBtn.disabled = !hasOpenDoc || previewState.isRendering || Boolean(renderingTabPath);
     renderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
   }
-  if (bannerRenderBtn) bannerRenderBtn.disabled = previewState.isRendering;
-  if (emptyRenderBtn) emptyRenderBtn.disabled = previewState.isRendering;
+  if (bannerRenderBtn) bannerRenderBtn.disabled = previewState.isRendering || Boolean(renderingTabPath);
+  if (emptyRenderBtn) emptyRenderBtn.disabled = previewState.isRendering || Boolean(renderingTabPath);
 
   if (!hasOpenDoc) {
     previewBadge?.classList.add("hidden");
@@ -1353,97 +1899,140 @@ function updatePreviewIndicators() {
   }
 }
 
-function loadPreviewIframe(url, preserveScroll = false) {
-  if (!previewFrame || !url) return;
+function loadPreviewIframe(url, preserveScroll = false, tabId = undefined) {
+  if (!previewFrame || !url) return false;
+  const tab = tabId ? findTab(tabId) : activeTab();
+  if (!tab || tab.id !== activeTabId) return false;
   let prevScrollY = 0;
   if (preserveScroll) {
     try {
       prevScrollY = previewFrame.contentWindow ? previewFrame.contentWindow.scrollY : 0;
     } catch {}
+  } else if (tab.previewScrollY) {
+    prevScrollY = tab.previewScrollY;
   }
+  const loadTabId = tab.id;
 
   previewFrame.onload = () => {
-    if (preserveScroll && prevScrollY > 0) {
+    if (prevScrollY > 0) {
       try {
         previewFrame.contentWindow?.scrollTo(0, prevScrollY);
       } catch {}
     }
-    if (slideEditor) {
+    if (slideEditor && loadTabId === activeTabId) {
       slideEditor.onPreviewIframeLoaded();
     }
   };
 
   previewFrame.src = `${url}?t=${Date.now()}`;
+  tab.loadedPreviewUrl = url;
   loadedPreviewUrl = url;
+  return true;
 }
 
-async function fetchPreviewStatus() {
+async function fetchPreviewStatus(tabId) {
+  const tab = tabId ? findTab(tabId) : activeTab();
+  if (!tab) return previewState;
   try {
-    const res = await fetch(`${API_BASE}/preview/status`, { cache: "no-store" });
-    if (!res.ok) return previewState;
+    const res = await fetch(`${API_BASE}/preview/status?path=${encodeURIComponent(tab.path)}`, { cache: "no-store" });
+    if (!res.ok) return tab.previewState || previewState;
     const data = await res.json();
-    previewState = {
-      ...previewState,
+    tab.previewState = {
+      ...(tab.previewState || defaultPreviewState()),
       hasDoc: Boolean(data.hasDoc),
       htmlExists: Boolean(data.htmlExists),
       previewUrl: data.previewUrl || null,
       isOutdated: Boolean(data.isOutdated),
-      isRendering: Boolean(data.isRendering),
-      lastError: data.lastError || null
+      isRendering: Boolean(data.isRendering) || renderingTabPath === tab.path,
+      lastError: data.lastError || null,
+      qmdMtimeMs: data.qmdMtimeMs || 0,
+      htmlMtimeMs: data.htmlMtimeMs || 0
     };
-    updatePreviewIndicators();
+    if (tab.id === activeTabId) {
+      previewState = tab.previewState;
+      updatePreviewIndicators();
+    }
+    renderTabs();
+    return tab.previewState;
   } catch {}
-  return previewState;
+  return tab.previewState || previewState;
 }
 
 async function preloadExistingPreviewInBackground(seq) {
+  const tab = activeTab();
+  if (!tab) return;
+  const mySeq = activationSeq;
+  if (typeof seq === "number" && seq !== activationSeq) return;
   loadedPreviewUrl = null;
+  tab.loadedPreviewUrl = null;
   if (previewState) previewState.lastError = null;
+  if (tab.previewState) tab.previewState.lastError = null;
   if (previewFrame) previewFrame.src = "about:blank";
 
-  const st = await fetchPreviewStatus();
-  if (seq !== docLoadSeq) return;
+  const st = await fetchPreviewStatus(tab.id);
+  if (mySeq !== activationSeq || tab.id !== activeTabId) return;
 
   if (st.htmlExists && st.previewUrl) {
-    loadPreviewIframe(st.previewUrl, false);
+    loadPreviewIframe(st.previewUrl, false, tab.id);
   }
 }
 
 async function syncPreviewPane(forceReload = false) {
-  if (!hasOpenDoc) return;
-  const st = await fetchPreviewStatus();
+  const tab = activeTab();
+  if (!tab) return;
+  const mySeq = activationSeq;
+  const st = await fetchPreviewStatus(tab.id);
+  if (mySeq !== activationSeq || tab.id !== activeTabId) return;
   if (st.htmlExists && st.previewUrl) {
     if (forceReload || loadedPreviewUrl !== st.previewUrl || previewFrame.getAttribute("src") === "about:blank") {
-      loadPreviewIframe(st.previewUrl, forceReload);
+      loadPreviewIframe(st.previewUrl, forceReload, tab.id);
     }
   } else if (previewFrame) {
     previewFrame.src = "about:blank";
     loadedPreviewUrl = null;
+    tab.loadedPreviewUrl = null;
   }
 }
 
-async function renderDocument({ openPreviewIfHidden = false } = {}) {
-  if (!hasOpenDoc || previewState.isRendering) return;
+async function renderDocument({ openPreviewIfHidden = false, tabId = undefined } = {}) {
+  const tab = tabId ? findTab(tabId) : activeTab();
+  if (!tab) return;
+  if ((tab.previewState && tab.previewState.isRendering) || renderingTabPath === tab.path) return;
 
-  if (isEditorDirty()) {
-    const saved = await saveDocument({ skipAutoRender: true });
+  if (isTabDirty(tab)) {
+    const saved = await saveTabById(tab.id, { skipAutoRender: true });
     if (!saved) return;
   }
 
-  previewState.isRendering = true;
-  previewState.lastError = null;
-  statusEl.textContent = "Rendering...";
-  updatePreviewIndicators();
+  tab.previewState = { ...(tab.previewState || defaultPreviewState()), isRendering: true, lastError: null };
+  renderingTabPath = tab.path;
+  const isActiveAtStart = tab.id === activeTabId;
+  if (isActiveAtStart) {
+    previewState = tab.previewState;
+    statusEl.textContent = "Rendering...";
+    updatePreviewIndicators();
+  }
+  renderTabs();
 
   try {
-    const res = await fetch(`${API_BASE}/render`, { method: "POST" });
-    const data = await res.json();
+    const res = await fetch(`${API_BASE}/render`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tab.path })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 409) {
+      const busyErr = new Error(data.error || "A render is already in progress");
+      busyErr.isBusy = true;
+      busyErr.renderingPath = data.renderingPath || null;
+      throw busyErr;
+    }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `Render failed (${res.status})`);
     }
 
-    previewState = {
-      ...previewState,
+    tab.previewState = {
+      ...(tab.previewState || defaultPreviewState()),
       hasDoc: true,
       htmlExists: Boolean(data.htmlExists),
       previewUrl: data.previewUrl || null,
@@ -1451,20 +2040,46 @@ async function renderDocument({ openPreviewIfHidden = false } = {}) {
       isRendering: false,
       lastError: null
     };
-    statusEl.textContent = "Rendered";
-    updatePreviewIndicators();
 
-    if (openPreviewIfHidden && MODES[modeIndex] === "edit") {
-      setMode(0);
+    if (tab.id === activeTabId) {
+      previewState = tab.previewState;
+      statusEl.textContent = "Rendered";
+      updatePreviewIndicators();
+
+      if (openPreviewIfHidden && MODES[modeIndex] === "edit") {
+        setMode(0);
+      }
+      if (tab.previewState.htmlExists && tab.previewState.previewUrl) {
+        loadPreviewIframe(tab.previewState.previewUrl, true, tab.id);
+      }
     }
-    if (previewState.htmlExists && previewState.previewUrl) {
-      loadPreviewIframe(previewState.previewUrl, true);
-    }
+    renderTabs();
   } catch (err) {
-    previewState.isRendering = false;
-    previewState.lastError = err.message;
-    statusEl.textContent = "Render failed";
-    updatePreviewIndicators();
+    tab.previewState = { ...(tab.previewState || defaultPreviewState()), isRendering: false };
+    if (err.isBusy) {
+      // Another document is rendering; this tab's preview is not in error.
+      if (tab.id === activeTabId) {
+        previewState = tab.previewState;
+        statusEl.textContent = err.message;
+        updatePreviewIndicators();
+      }
+    } else {
+      tab.previewState.lastError = err.message;
+      if (tab.id === activeTabId) {
+        previewState = tab.previewState;
+        statusEl.textContent = "Render failed";
+        updatePreviewIndicators();
+      }
+    }
+    renderTabs();
+  } finally {
+    if (renderingTabPath === tab.path) renderingTabPath = null;
+    if (tab.previewState) tab.previewState.isRendering = false;
+    if (tab.id === activeTabId) {
+      previewState = tab.previewState;
+      updatePreviewIndicators();
+    }
+    renderTabs();
   }
 }
 
@@ -1555,12 +2170,13 @@ if (saveBtn) {
     return formats;
   }
 
-  async function ensureExtensionInstalledForFormat(fmt) {
+  async function ensureExtensionInstalledForFormat(fmt, tabArg) {
+    const tab = tabArg || activeTab();
     try {
       const checkRes = await fetch(`${API_BASE}/extensions/check`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: fmt })
+        body: JSON.stringify({ format: fmt, path: tab ? tab.path : undefined })
       });
       const checkData = await checkRes.json();
       if (!checkRes.ok || !checkData.missing) return true;
@@ -1580,7 +2196,7 @@ if (saveBtn) {
       const instRes = await fetch(`${API_BASE}/extensions/install`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repo })
+        body: JSON.stringify({ repo, path: tab ? tab.path : undefined })
       });
       const instData = await instRes.json();
       if (!instRes.ok || !instData.ok) {
@@ -1597,19 +2213,20 @@ if (saveBtn) {
 
   async function renderTargetFormat(fmt) {
     renderMenu?.classList.add("hidden");
-    if (!hasOpenDoc || !view) return;
+    const tab = activeTab();
+    if (!tab || !view) return;
 
-    if (view.state.doc.toString() !== savedContent) {
-      const ok = await saveDocument({ skipAutoRender: true });
+    if (isTabDirty(tab)) {
+      const ok = await saveTabById(tab.id, { skipAutoRender: true });
       if (!ok) return;
     }
 
-    const extReady = await ensureExtensionInstalledForFormat(fmt);
+    const extReady = await ensureExtensionInstalledForFormat(fmt, tab);
     if (!extReady) return;
 
     if (fmt === "html" || fmt === "apaquarto-html") {
       if (typeof renderDocument === "function") {
-        await renderDocument({ openPreviewIfHidden: true });
+        await renderDocument({ openPreviewIfHidden: true, tabId: tab.id });
       }
       return;
     }
@@ -1620,7 +2237,7 @@ if (saveBtn) {
       const res = await fetch(`${API_BASE}/export`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: fmt })
+        body: JSON.stringify({ format: fmt, path: tab.path })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -1638,7 +2255,7 @@ if (saveBtn) {
   function populateYamlRenderMenu() {
     if (!renderYamlList) return;
     renderYamlList.innerHTML = "";
-    const docText = view ? view.state.doc.toString() : "";
+    const docText = activeTab() ? getTabText(activeTab()) : "";
     const formats = parseDocumentYamlFormats(docText);
 
     if (!formats.length) {
@@ -1669,7 +2286,7 @@ if (saveBtn) {
 
   renderCustomBtn?.addEventListener("click", async () => {
     renderMenu?.classList.add("hidden");
-    const docText = view ? view.state.doc.toString() : "";
+    const docText = activeTab() ? getTabText(activeTab()) : "";
     const detected = parseDocumentYamlFormats(docText);
     const presets = Array.from(new Set([...detected, "apaquarto-typst", "apaquarto-docx", "typst", "pdf", "docx", "revealjs"]));
     const chosen = await appPrompt({
@@ -1816,7 +2433,7 @@ if (saveBtn) {
 
   function syncZenStatus() {
     if (!zenPill || !zenText) return;
-    const dirty = Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
+    const dirty = anyTabDirty();
     const rawStatus = (statusEl?.textContent || "").trim();
 
     zenPill.classList.remove("is-dirty", "is-saving", "is-error");
@@ -1965,9 +2582,10 @@ if (saveBtn) {
   async function refreshFilesList() {
     if (!filesListEl) return;
     try {
-      const res = await fetch(`${API_BASE}/files`, { cache: "no-store" });
+      const filesQs = workspaceDir ? `?workspaceDir=${encodeURIComponent(workspaceDir)}` : "";
+      const res = await fetch(`${API_BASE}/files${filesQs}`, { cache: "no-store" });
       const data = await res.json();
-      workspaceDir = data.hasProject ? data.projectDir || workspaceDir : null;
+      if (data.hasProject) workspaceDir = data.projectDir || workspaceDir;
       filesListEl.innerHTML = "";
 
       if (!data.hasProject) {
@@ -1995,28 +2613,33 @@ if (saveBtn) {
       }
 
       for (const f of files) {
-        const isActive = Boolean(data.activePath && f.path === data.activePath);
+        const openTabForFile = tabs.find((t) => t.path === f.path) || null;
+        const isOpen = Boolean(openTabForFile);
+        const isActive = Boolean(openTabForFile && openTabForFile.id === activeTabId);
         const li = document.createElement("li");
-        li.className = "file-item" + (isActive ? " active" : "");
+        li.className = "file-item" + (isActive ? " active" : "") + (isOpen ? " open-tab" : "");
 
         const openBtn = document.createElement("button");
         openBtn.type = "button";
         openBtn.className = "file-open-btn";
         openBtn.textContent = f.relPath;
-        openBtn.title = f.relPath;
+        openBtn.title = f.relPath + (isOpen ? " (open in a tab)" : "");
         openBtn.addEventListener("click", async () => {
-          if (isActive) return;
-          if (!(await confirmDiscardIfDirty())) return;
+          if (openTabForFile) {
+            await activateTab(openTabForFile.id);
+            await refreshFilesList();
+            return;
+          }
           statusEl.textContent = `Opening ${f.name}...`;
           try {
             const oRes = await fetch(`${API_BASE}/file/open-path`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ relPath: f.relPath })
+              body: JSON.stringify({ relPath: f.relPath, workspaceDir: workspaceDir || undefined })
             });
             const oData = await oRes.json();
             if (!oRes.ok) throw new Error(oData.error || "Failed to open file");
-            await loadDocumentIntoEditor(oData);
+            await openTabFromResponse(oData);
             await refreshFilesList();
           } catch (err) {
             statusEl.textContent = `Open error: ${err.message}`;
@@ -2045,13 +2668,24 @@ if (saveBtn) {
             const rRes = await fetch(`${API_BASE}/file/rename`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ oldRelPath: f.relPath, newName: nextName.trim() })
+              body: JSON.stringify({ oldRelPath: f.relPath, newName: nextName.trim(), workspaceDir: workspaceDir || undefined })
             });
             const rData = await rRes.json();
             if (!rRes.ok) throw new Error(rData.error || "Rename failed");
-            if (rData.wasActive && rData.newPath) {
-              titleEl.textContent = rData.newPath.split("/").pop() || titleEl.textContent;
-              if (typeof fetchPreviewStatus === "function") await fetchPreviewStatus();
+            if (rData.wasOpen && rData.newPath && rData.oldPath) {
+              const renamedTab = tabs.find((t) => t.path === rData.oldPath);
+              if (renamedTab) {
+                renamedTab.path = rData.newPath;
+                renamedTab.projectDir = deriveWorkspaceDir(rData.newPath);
+                renamedTab.loadedPreviewUrl = null;
+                if (renamedTab.id === activeTabId) {
+                  loadedPreviewUrl = null;
+                  titleEl.textContent = rData.newPath.split("/").pop() || titleEl.textContent;
+                  titleEl.title = rData.newPath;
+                }
+                renderTabs();
+                if (typeof fetchPreviewStatus === "function") await fetchPreviewStatus(renamedTab.id);
+              }
             }
             await refreshFilesList();
             statusEl.textContent = `Renamed to ${rData.newPath.split("/").pop()}`;
@@ -2062,7 +2696,7 @@ if (saveBtn) {
 
         actions.appendChild(renameBtn);
 
-        if (!isActive) {
+        if (!isOpen) {
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.className = "file-mini-btn danger";
@@ -2081,7 +2715,7 @@ if (saveBtn) {
               const dRes = await fetch(`${API_BASE}/file/delete`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ relPath: f.relPath })
+                body: JSON.stringify({ relPath: f.relPath, workspaceDir: workspaceDir || undefined })
               });
               const dData = await dRes.json();
               if (!dRes.ok) throw new Error(dData.error || "Delete failed");
@@ -2105,7 +2739,6 @@ if (saveBtn) {
   window.__qpsOpenFilesSidebar = () => openSidebarToTab("files");
 
   async function createNewWorkspaceFile() {
-    if (!(await confirmDiscardIfDirty())) return;
     const rawName = await appPrompt({
       title: "New Quarto Document",
       message: "Filename in workspace folder (.qmd appended automatically):",
@@ -2116,10 +2749,11 @@ if (saveBtn) {
     if (!rawName || !rawName.trim()) return;
 
     try {
+      let didOverwrite = false;
       let res = await fetch(`${API_BASE}/file/create-in-workspace`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: rawName.trim(), overwrite: false })
+        body: JSON.stringify({ filename: rawName.trim(), overwrite: false, workspaceDir: workspaceDir || undefined })
       });
       let data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create file");
@@ -2132,16 +2766,17 @@ if (saveBtn) {
           danger: true
         });
         if (!overwrite) return;
+        didOverwrite = true;
         res = await fetch(`${API_BASE}/file/create-in-workspace`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: rawName.trim(), overwrite: true })
+          body: JSON.stringify({ filename: rawName.trim(), overwrite: true, workspaceDir: workspaceDir || undefined })
         });
         data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to overwrite file");
       }
 
-      await loadDocumentIntoEditor(data);
+      await openTabFromResponse(data, { reload: didOverwrite });
       await refreshFilesList();
     } catch (err) {
       await appAlert({ title: "Create File Error", message: err.message });
@@ -2152,7 +2787,8 @@ if (saveBtn) {
 
   async function saveDocumentAs() {
     closeAllMenus();
-    if (!view || !hasOpenDoc) return;
+    const sourceTab = activeTab();
+    if (!view || !sourceTab) return;
     const currentName = (titleEl?.textContent || "untitled.qmd").trim() || "untitled.qmd";
     const suggested = currentName.endsWith(".qmd") ? currentName : "untitled.qmd";
     const chosen = await appPrompt({
@@ -2164,14 +2800,14 @@ if (saveBtn) {
     });
     if (!chosen || !chosen.trim()) return;
 
-    const content = view.state.doc.toString();
+    const content = getTabText(sourceTab);
     statusEl.textContent = "Saving copy...";
 
     try {
       let res = await fetch(`${API_BASE}/file/save-as`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: chosen.trim(), content, overwrite: false })
+        body: JSON.stringify({ filename: chosen.trim(), content, overwrite: false, path: sourceTab.path, workspaceDir: workspaceDir || undefined })
       });
       let data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save As failed");
@@ -2190,24 +2826,47 @@ if (saveBtn) {
         res = await fetch(`${API_BASE}/file/save-as`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: chosen.trim(), content, overwrite: true })
+          body: JSON.stringify({ filename: chosen.trim(), content, overwrite: true, path: sourceTab.path, workspaceDir: workspaceDir || undefined })
         });
         data = await res.json();
         if (!res.ok) throw new Error(data.error || "Save As failed");
       }
 
-      hasOpenDoc = true;
-      workspaceDir = data.projectDir || deriveWorkspaceDir(data.path) || workspaceDir;
-      document.body.classList.remove("no-doc", "workspace-retained");
-      savedContent = content;
-      const newBaseName = (data.path || chosen).split("/").pop() || chosen;
-      titleEl.textContent = newBaseName;
-      saveBtn.disabled = true;
-      statusEl.textContent = `Saved as ${newBaseName}`;
+      // Repoint semantics: this tab now edits the new file; the original
+      // file on disk keeps its last-saved content.
+      const targetPath = data.path;
+      const existingOther = tabs.find((t) => t.path === targetPath && t.id !== sourceTab.id) || null;
 
-      await refreshBibEntries();
+      if (existingOther) {
+        // The copy's content wins: reload the pre-existing tab from it and
+        // drop the source tab (its buffer is now saved under the new path).
+        reloadTabContent(existingOther, content);
+        tabs = tabs.filter((t) => t.id !== sourceTab.id);
+        await syncServerActiveTab(existingOther);
+        await activateTab(existingOther.id);
+      } else {
+        sourceTab.path = targetPath;
+        sourceTab.projectDir = deriveWorkspaceDir(targetPath);
+        sourceTab.savedContent = content;
+        sourceTab.loadedPreviewUrl = null;
+        sourceTab.previewState = defaultPreviewState();
+        savedContent = content;
+        loadedPreviewUrl = null;
+        previewState = defaultPreviewState();
+        titleEl.textContent = targetPath.split("/").pop() || chosen;
+        titleEl.title = targetPath;
+        saveBtn.disabled = !isTabDirty(sourceTab);
+        await syncServerActiveTab(sourceTab);
+      }
+      workspaceDir = data.workspaceDir || workspaceDir;
+      const newBaseName = (targetPath || chosen).split("/").pop() || chosen;
+      statusEl.textContent = `Saved as ${newBaseName}`;
+      renderTabs();
+
+      const savedTab = existingOther || sourceTab;
+      await refreshBibEntries(savedTab.id);
       if (typeof fetchPreviewStatus === "function") {
-        await fetchPreviewStatus();
+        await fetchPreviewStatus(savedTab.id);
       }
       await refreshFilesList();
     } catch (err) {
@@ -2248,13 +2907,15 @@ if (saveBtn) {
     const existing = document.getElementById("qps-emergency-source-modal");
     if (existing) existing.remove();
 
-    const liveText = typeof view !== "undefined" && view ? view.state.doc.toString() : (typeof savedContent === "string" ? savedContent : "");
+    const emergencyTab = activeTab();
+    const liveText = emergencyTab ? getTabText(emergencyTab) : (typeof savedContent === "string" ? savedContent : "");
     let diskText = liveText;
-    let docPath = "";
+    let docPath = emergencyTab ? emergencyTab.path : "";
     let fetchError = "";
 
     try {
-      const res = await fetch(`${API_BASE}/qmd`, { cache: "no-store" });
+      const qmdQs = emergencyTab ? `?path=${encodeURIComponent(emergencyTab.path)}` : "";
+      const res = await fetch(`${API_BASE}/qmd${qmdQs}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (typeof data.content === "string") diskText = data.content;
@@ -2360,13 +3021,15 @@ if (saveBtn) {
         const res = await fetch(`${API_BASE}/save`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: nextContent })
+          body: JSON.stringify({ content: nextContent, path: emergencyTab ? emergencyTab.path : undefined })
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         diskText = nextContent;
-        if (typeof savedContent !== "undefined") savedContent = nextContent;
-        if (typeof view !== "undefined" && view) {
-          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextContent } });
+        if (emergencyTab) {
+          emergencyTab.savedContent = nextContent;
+          replaceTabContent(emergencyTab, nextContent);
+          if (emergencyTab.id === activeTabId) savedContent = nextContent;
+          renderTabs();
         }
         statusEl.style.color = "#86efac";
         statusEl.textContent = "Force-saved raw source to disk and synced editor buffer.";

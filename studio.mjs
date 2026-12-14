@@ -17,7 +17,38 @@ const TEMPLATES_DIR = path.join(APP_DIR, "templates");
 
 let activeQmdPath = null;
 let activeProjectDir = null;
+let workspaceDir = null;
 let lastRenderCompleteAt = Date.now();
+
+// Registry of documents the client has open in tabs. Doc-scoped API requests
+// naming a path are validated against this set, and the preview gateway uses
+// it to route /preview/doc/<path>/... URLs to the right folder.
+const openDocPaths = new Set();
+
+function getWorkspaceDir() {
+  return workspaceDir || activeProjectDir;
+}
+
+function registerOpenDoc(docPath) {
+  if (docPath) openDocPaths.add(path.resolve(docPath));
+}
+
+function unregisterOpenDoc(docPath) {
+  if (docPath) openDocPaths.delete(path.resolve(docPath));
+}
+
+function renameOpenDoc(oldPath, newPath) {
+  if (oldPath) openDocPaths.delete(path.resolve(oldPath));
+  if (newPath) openDocPaths.add(path.resolve(newPath));
+}
+
+function isOpenDoc(docPath) {
+  return Boolean(docPath) && openDocPaths.has(path.resolve(docPath));
+}
+
+function listOpenDocs() {
+  return [...openDocPaths];
+}
 
 const state = {
   getLastRenderCompleteAt: () => lastRenderCompleteAt,
@@ -30,10 +61,10 @@ const state = {
 };
 
 function getActiveDoc() {
-  return { qmdPath: activeQmdPath, projectDir: activeProjectDir };
+  return { qmdPath: activeQmdPath, projectDir: activeProjectDir, workspaceDir: getWorkspaceDir() };
 }
 
-async function switchDocument(targetFile) {
+async function switchDocument(targetFile, opts = {}) {
   const resolved = path.resolve(process.cwd(), targetFile);
   const dir = path.dirname(resolved);
 
@@ -55,19 +86,35 @@ format:
 
   activeQmdPath = resolved;
   activeProjectDir = dir;
+  if (opts.workspaceDir) {
+    workspaceDir = path.resolve(opts.workspaceDir);
+  } else if (opts.setWorkspace === false) {
+    if (!workspaceDir) workspaceDir = dir;
+  } else {
+    workspaceDir = dir;
+  }
+  registerOpenDoc(resolved);
   console.log(`[studio] Active document switched to: ${activeQmdPath}`);
 
   return getActiveDoc();
 }
 
-async function closeDocument({ closeFolder = false } = {}) {
-  const closedPath = activeQmdPath;
-  activeQmdPath = null;
+async function closeDocument({ closeFolder = false, closePath = null } = {}) {
+  const targetPath = closePath ? path.resolve(closePath) : activeQmdPath;
+  if (targetPath) unregisterOpenDoc(targetPath);
+  if (!closePath || (activeQmdPath && path.resolve(activeQmdPath) === targetPath)) {
+    activeQmdPath = null;
+  }
   if (closeFolder) {
     activeProjectDir = null;
+    workspaceDir = null;
+    openDocPaths.clear();
+  } else if (!activeQmdPath) {
+    // Fallback "active folder" reverts to the retained workspace root.
+    activeProjectDir = workspaceDir || activeProjectDir;
   }
   console.log(
-    `[studio] Active document closed: ${closedPath || "(none)"}` +
+    `[studio] Active document closed: ${targetPath || "(none)"}` +
       (closeFolder ? " (workspace folder also closed)" : " (workspace folder retained)")
   );
 
@@ -84,11 +131,17 @@ function shutdown() {
   setTimeout(() => process.exit(0), 300);
 }
 
-const appServer = createAppServer({ appDir: WEB_APP_DIR, getActiveDoc });
+const appServer = createAppServer({ appDir: WEB_APP_DIR, getActiveDoc, isOpenDoc });
 const apiServer = createApiServer({
   getActiveDoc,
   switchDocument,
   closeDocument,
+  getWorkspaceDir,
+  registerOpenDoc,
+  unregisterOpenDoc,
+  renameOpenDoc,
+  isOpenDoc,
+  listOpenDocs,
   templatesDir: TEMPLATES_DIR,
   state,
   onShutdown: shutdown

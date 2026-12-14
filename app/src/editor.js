@@ -24,14 +24,14 @@ const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.meta, color: "var(--muted)" }
 ]);
 
-export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExtensions = [] }) {
+export function createQuartoEditorState({ initialDoc, onDocChange, extraExtensions = [] }) {
   const updateListener = EditorView.updateListener.of((update) => {
     if (update.docChanged && onDocChange) {
       onDocChange(update.state.doc.toString());
     }
   });
 
-  const state = EditorState.create({
+  return EditorState.create({
     doc: initialDoc,
     extensions: [
       editableCompartment.of(EditorView.editable.of(true)),
@@ -56,6 +56,9 @@ export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExten
       ...extraExtensions
     ]
   });
+}
 
+export function createQuartoEditor({ parent, initialDoc, onDocChange, extraExtensions = [] }) {
+  const state = createQuartoEditorState({ initialDoc, onDocChange, extraExtensions });
   return new EditorView({ state, parent });
 }

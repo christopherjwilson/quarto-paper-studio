@@ -301,7 +301,12 @@ function formatTimestampedMessage(rawMessage) {
 
 const execFileRenderAsync = promisify(execFile);
 let renderInFlight = false;
-let lastRenderError = null;
+let renderInFlightFor = null;
+const lastRenderErrorByPath = new Map();
+
+function previewUrlForDoc(qmdPath, htmlName) {
+  return `/preview/doc/${encodeURIComponent(qmdPath)}/${encodeURIComponent(htmlName)}`;
+}
 
 async function getPreviewStatusInfo(qmdPath, projectDir) {
   if (!qmdPath || !projectDir) {
@@ -313,7 +318,7 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
       htmlMtimeMs: 0,
       isOutdated: false,
       isRendering: renderInFlight,
-      lastError: lastRenderError
+      lastError: null
     };
   }
 
@@ -337,16 +342,55 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
   return {
     hasDoc: true,
     htmlExists,
-    previewUrl: htmlExists ? `/preview/${encodeURIComponent(htmlName)}` : null,
+    previewUrl: htmlExists ? previewUrlForDoc(qmdPath, htmlName) : null,
     qmdMtimeMs,
     htmlMtimeMs,
     isOutdated: !htmlExists || qmdMtimeMs > htmlMtimeMs,
-    isRendering: renderInFlight,
-    lastError: lastRenderError
+    isRendering: renderInFlight && renderInFlightFor === qmdPath,
+    lastError: lastRenderErrorByPath.get(qmdPath) || null
   };
 }
 
-export function createApiServer({ getActiveDoc, switchDocument, closeDocument, templatesDir, state, onShutdown }) {
+export function createApiServer({
+  getActiveDoc,
+  switchDocument,
+  closeDocument,
+  getWorkspaceDir,
+  registerOpenDoc,
+  unregisterOpenDoc,
+  renameOpenDoc,
+  isOpenDoc,
+  listOpenDocs,
+  templatesDir,
+  state,
+  onShutdown
+}) {
+  // Resolve the document a request targets: an explicit registered tab path
+  // when the client sends one, otherwise the legacy fallback active document.
+  function docTargetFromPath(rawPath) {
+    if (rawPath === undefined || rawPath === null || rawPath === "") {
+      return getActiveDoc();
+    }
+    const resolved = path.resolve(String(rawPath));
+    if (path.extname(resolved).toLowerCase() !== ".qmd") {
+      return { error: "Document path must be a .qmd file" };
+    }
+    if (typeof isOpenDoc === "function" && !isOpenDoc(resolved)) {
+      return { error: "Document is not open" };
+    }
+    return { qmdPath: resolved, projectDir: path.dirname(resolved) };
+  }
+
+  function workspaceRootFrom(value) {
+    if (value) return path.resolve(String(value));
+    if (typeof getWorkspaceDir === "function") return getWorkspaceDir();
+    return getActiveDoc().projectDir;
+  }
+
+  function registerDoc(docPath) {
+    if (typeof registerOpenDoc === "function") registerOpenDoc(docPath);
+  }
+
   async function runZenity(args) {
     try {
       const { stdout } = await execFileAsync("zenity", args);
@@ -374,16 +418,23 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/qmd") {
-        const { qmdPath, projectDir } = getActiveDoc();
-        if (!qmdPath) { sendJson(res, 200, { open: false, path: null, content: "", projectDir: projectDir || null }, origin); return; }
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
+        if (!qmdPath) { sendJson(res, 200, { open: false, path: null, content: "", projectDir: projectDir || null, workspaceDir: workspaceRootFrom(null) || null }, origin); return; }
+        // The fallback active document may have been renamed/repointed since
+        // it was registered; serving it (re)registers it for tab requests.
+        registerDoc(qmdPath);
         const content = await fs.readFile(qmdPath, "utf8");
-        sendJson(res, 200, { path: qmdPath, content, projectDir: projectDir || null }, origin);
+        sendJson(res, 200, { path: qmdPath, content, projectDir: projectDir || null, workspaceDir: workspaceRootFrom(null) || null }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/save") {
-        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath } = target;
         if (typeof body.content !== "string") {
           sendJson(res, 400, { error: "Missing string 'content'" }, origin);
           return;
@@ -403,7 +454,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/bib") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath } = target;
         if (!qmdPath) { sendJson(res, 200, { entries: [] }, origin); return; }
         const qmdContent = await fs.readFile(qmdPath, "utf8");
         const bibPaths = extractBibliographyPaths(qmdContent);
@@ -423,8 +476,10 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/upload-image") {
-        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         if (!body.dataBase64 || typeof body.dataBase64 !== "string") {
           sendJson(res, 400, { error: "Missing 'dataBase64'" }, origin);
           return;
@@ -454,12 +509,14 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/zotero/sync") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         if (!qmdPath || !projectDir) {
           sendJson(res, 400, { error: "No active document open" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const keys = Array.isArray(body.citekeys) ? body.citekeys : body.citekey ? [body.citekey] : [];
         const result = await syncCitekeysToBib(keys, { qmdPath, projectDir });
         sendJson(res, 200, result, origin);
@@ -467,7 +524,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/zotero/cayw") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         if (!qmdPath || !projectDir) {
           sendJson(res, 400, { error: "No active document open" }, origin);
           return;
@@ -516,8 +575,29 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
         return;
       }
 
+      if (req.method === "POST" && reqUrl.pathname === "/documents/activate") {
+        const body = await readJsonBody(req).catch(() => ({}));
+        // Self-healing registration: the client only activates its own tabs,
+        // so an existing .qmd path may (re)register here.
+        if (body.path && path.extname(String(body.path)).toLowerCase() === ".qmd") {
+          const resolvedActivate = path.resolve(String(body.path));
+          const activateStat = await fs.stat(resolvedActivate).catch(() => null);
+          if (activateStat && activateStat.isFile()) registerDoc(resolvedActivate);
+        }
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        if (!target.qmdPath) { sendJson(res, 400, { error: "No document open" }, origin); return; }
+        const doc = await switchDocument(target.qmdPath, {
+          workspaceDir: body.workspaceDir || undefined,
+          setWorkspace: body.workspaceDir ? undefined : false
+        });
+        sendJson(res, 200, { ok: true, path: doc.qmdPath, projectDir: doc.projectDir, workspaceDir: doc.workspaceDir }, origin);
+        return;
+      }
+
       if (req.method === "POST" && reqUrl.pathname === "/file/open") {
-        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req).catch(() => ({}));
+        const projectDir = workspaceRootFrom(body.workspaceDir);
         const defaultDir = (projectDir || path.join(os.homedir(), "Documents")) + path.sep;
         const selected = await runZenity([
           "--file-selection",
@@ -530,14 +610,15 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
           sendJson(res, 200, { ok: true, cancelled: true }, origin);
           return;
         }
-        await switchDocument(selected);
+        registerDoc(selected);
         const content = await fs.readFile(selected, "utf8");
-        sendJson(res, 200, { ok: true, cancelled: false, path: selected, content }, origin);
+        sendJson(res, 200, { ok: true, cancelled: false, path: selected, content, projectDir: path.dirname(selected) }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/new-blank") {
-        const { projectDir } = getActiveDoc();
+        const blankBody = await readJsonBody(req).catch(() => ({}));
+        const projectDir = workspaceRootFrom(blankBody.workspaceDir);
         const defaultPath = path.join(projectDir || path.join(os.homedir(), "Documents"), "untitled.qmd");
         let target = await runZenity([
           "--file-selection",
@@ -556,14 +637,14 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
         const title = path.basename(target, ".qmd").replace(/[-_]+/g, " ");
         const starter = `---\ntitle: "${title}"\nformat:\n  html:\n    theme: cosmo\n    html-math-method: katex\n---\n\n`;
         await fs.writeFile(target, starter, "utf8");
-        await switchDocument(target);
-        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: starter }, origin);
+        registerDoc(target);
+        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: starter, projectDir: path.dirname(target) }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/new-template") {
-        const { projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
+        const projectDir = workspaceRootFrom(body.workspaceDir);
         const tplName = path.basename(String(body.template || ""));
         if (!tplName.endsWith(".qmd")) {
           sendJson(res, 400, { error: "Invalid template name" }, origin);
@@ -595,15 +676,16 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
             await fs.copyFile(srcCss, destCss).catch(() => {});
           }
         }
-        await switchDocument(target);
-        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent }, origin);
+        registerDoc(target);
+        sendJson(res, 200, { ok: true, cancelled: false, path: target, content: tplContent, projectDir: path.dirname(target) }, origin);
         return;
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/files") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const { qmdPath } = getActiveDoc();
+        const projectDir = workspaceRootFrom(reqUrl.searchParams.get("workspaceDir"));
         if (!projectDir) {
-          sendJson(res, 200, { hasProject: false, projectDir: null, activePath: null, files: [] }, origin);
+          sendJson(res, 200, { hasProject: false, projectDir: null, activePath: null, openPaths: typeof listOpenDocs === "function" ? listOpenDocs() : [], files: [] }, origin);
           return;
         }
         const files = await listWorkspaceQmdFiles(projectDir);
@@ -611,34 +693,34 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
           hasProject: true,
           projectDir,
           activePath: qmdPath || null,
+          openPaths: typeof listOpenDocs === "function" ? listOpenDocs() : [],
           files
         }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/open-path") {
-        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const projectDir = workspaceRootFrom(body.workspaceDir);
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const target = resolveWithinDir(projectDir, body.relPath);
         const st = await fs.stat(target).catch(() => null);
         if (!st || !st.isFile()) {
           sendJson(res, 404, { error: "File not found" }, origin);
           return;
         }
-        await switchDocument(target);
+        registerDoc(target);
         const content = await fs.readFile(target, "utf8");
-        sendJson(res, 200, { ok: true, path: target, content }, origin);
+        sendJson(res, 200, { ok: true, path: target, content, projectDir: path.dirname(target), workspaceDir: projectDir }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/create-in-workspace") {
-        const { projectDir } = getActiveDoc();
-        const baseDir = projectDir || path.join(os.homedir(), "Documents");
         const body = await readJsonBody(req);
+        const baseDir = workspaceRootFrom(body.workspaceDir) || path.join(os.homedir(), "Documents");
         let rawName = String(body.filename || "").trim();
         if (!rawName) {
           sendJson(res, 400, { error: "Filename is required" }, origin);
@@ -655,15 +737,14 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
         const title = path.basename(target, ".qmd").replace(/[-_]+/g, " ");
         const starter = `---\ntitle: "${title}"\nformat:\n  html:\n    theme: cosmo\n    html-math-method: katex\n---\n\n`;
         await fs.writeFile(target, starter, "utf8");
-        await switchDocument(target);
-        sendJson(res, 200, { ok: true, exists: false, path: target, content: starter }, origin);
+        registerDoc(target);
+        sendJson(res, 200, { ok: true, exists: false, path: target, content: starter, projectDir: path.dirname(target), workspaceDir: baseDir }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/save-as") {
-        const { projectDir } = getActiveDoc();
-        const baseDir = projectDir || path.join(os.homedir(), "Documents");
         const body = await readJsonBody(req);
+        const baseDir = workspaceRootFrom(body.workspaceDir) || path.join(os.homedir(), "Documents");
         if (typeof body.content !== "string") {
           sendJson(res, 400, { error: "Missing string 'content'" }, origin);
           return;
@@ -683,18 +764,24 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
         await fs.mkdir(path.dirname(target), { recursive: true });
         state.clearReloadSuppression();
         await fs.writeFile(target, body.content, "utf8");
-        await switchDocument(target);
-        sendJson(res, 200, { ok: true, exists: false, path: target, content: body.content }, origin);
+        // Save-As repoints the originating tab: move its registration (if any).
+        if (body.path && typeof renameOpenDoc === "function") {
+          try { renameOpenDoc(body.path, target); } catch { registerDoc(target); }
+        } else {
+          registerDoc(target);
+        }
+        sendJson(res, 200, { ok: true, exists: false, path: target, content: body.content, projectDir: path.dirname(target), workspaceDir: baseDir }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/rename") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const { qmdPath } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const projectDir = workspaceRootFrom(body.workspaceDir);
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const oldTarget = resolveWithinDir(projectDir, body.oldRelPath);
         let newRaw = String(body.newName || "").trim();
         if (!newRaw) {
@@ -705,8 +792,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
         const newTarget = resolveWithinDir(path.dirname(oldTarget), path.basename(newRaw));
         resolveWithinDir(projectDir, path.relative(projectDir, newTarget));
 
+        const wasOpen = typeof isOpenDoc === "function" ? isOpenDoc(oldTarget) : Boolean(qmdPath && path.resolve(qmdPath) === oldTarget);
         if (oldTarget === newTarget) {
-          sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasActive: oldTarget === qmdPath }, origin);
+          sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasOpen, wasActive: wasOpen }, origin);
           return;
         }
         const destExists = await fs.access(newTarget).then(() => true).catch(() => false);
@@ -715,24 +803,23 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
           return;
         }
         await fs.rename(oldTarget, newTarget);
+        if (wasOpen && typeof renameOpenDoc === "function") renameOpenDoc(oldTarget, newTarget);
         const wasActive = Boolean(qmdPath && path.resolve(qmdPath) === oldTarget);
-        if (wasActive) {
-          await switchDocument(newTarget);
-        }
-        sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasActive }, origin);
+        sendJson(res, 200, { ok: true, oldPath: oldTarget, newPath: newTarget, wasOpen, wasActive }, origin);
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/delete") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const projectDir = workspaceRootFrom(body.workspaceDir);
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const target = resolveWithinDir(projectDir, body.relPath);
-        if (qmdPath && path.resolve(qmdPath) === target) {
-          sendJson(res, 400, { error: "Close or switch to another file before deleting the active document" }, origin);
+        const isOpen = typeof isOpenDoc === "function" ? isOpenDoc(target) : false;
+        if (isOpen) {
+          sendJson(res, 400, { error: "Close the document tab before deleting it" }, origin);
           return;
         }
         await fs.unlink(target);
@@ -741,31 +828,36 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/file/close") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const { qmdPath } = getActiveDoc();
+        const workspaceBefore = workspaceRootFrom(null);
         const body = await readJsonBody(req).catch(() => ({}));
         const closeFolder = Boolean(body.closeFolder);
-        if (renderInFlight) {
-          sendJson(res, 409, { error: "A render is already in progress" }, origin);
+        const closePath = body.path ? path.resolve(String(body.path)) : null;
+        if (renderInFlight && (!closePath || renderInFlightFor === closePath)) {
+          sendJson(res, 409, { error: `A render is already in progress for ${renderInFlightFor ? path.basename(renderInFlightFor) : "another document"}` }, origin);
           return;
         }
         if (typeof closeDocument !== "function") {
           sendJson(res, 500, { error: "Close document is not available" }, origin);
           return;
         }
-        const doc = await closeDocument({ closeFolder });
+        const doc = await closeDocument({ closeFolder, closePath });
         sendJson(res, 200, {
           ok: true,
           open: false,
-          hasProject: Boolean(doc.projectDir),
-          projectDir: doc.projectDir || null,
-          closedPath: qmdPath || null,
-          closedFolder: closeFolder ? projectDir || null : null
+          hasProject: Boolean(doc.workspaceDir || doc.projectDir),
+          projectDir: doc.workspaceDir || doc.projectDir || null,
+          workspaceDir: doc.workspaceDir || null,
+          closedPath: closePath || qmdPath || null,
+          closedFolder: closeFolder ? workspaceBefore || null : null
         }, origin);
         return;
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/git/status") {
-    const { qmdPath, projectDir } = getActiveDoc();
+    const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
     if (!projectDir) {
       sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null }, origin);
       return;
@@ -815,7 +907,10 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/init") {
-    const { projectDir } = getActiveDoc();
+    const initBody = await readJsonBody(req).catch(() => ({}));
+    const initTarget = docTargetFromPath(initBody.path);
+    if (initTarget.error) { sendJson(res, 400, { error: initTarget.error }, origin); return; }
+    const { projectDir } = initTarget.projectDir ? initTarget : { projectDir: workspaceRootFrom(initBody.workspaceDir) };
     if (!projectDir) {
       sendJson(res, 400, { error: "No active document folder" }, origin);
       return;
@@ -834,7 +929,10 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/gitignore") {
-    const { projectDir } = getActiveDoc();
+    const giBody = await readJsonBody(req).catch(() => ({}));
+    const giTarget = docTargetFromPath(giBody.path);
+    if (giTarget.error) { sendJson(res, 400, { error: giTarget.error }, origin); return; }
+    const { projectDir } = giTarget.projectDir ? giTarget : { projectDir: workspaceRootFrom(giBody.workspaceDir) };
     if (!projectDir) {
       sendJson(res, 400, { error: "No active document folder" }, origin);
       return;
@@ -850,7 +948,10 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/commit") {
-    const { qmdPath, projectDir } = getActiveDoc();
+    const body = await readJsonBody(req);
+    const target = docTargetFromPath(body.path);
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
     if (!qmdPath || !projectDir) {
       sendJson(res, 400, { error: "No active document open" }, origin);
       return;
@@ -860,7 +961,6 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
       sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
       return;
     }
-    const body = await readJsonBody(req);
     const scope = body.scope === "project" ? "project" : "file";
     const rawNote = String(body.message || "").trim();
     const formattedNote = scope === "project"
@@ -893,7 +993,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "GET" && reqUrl.pathname === "/git/diff") {
-    const { qmdPath, projectDir } = getActiveDoc();
+    const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
     if (!qmdPath || !projectDir) {
       sendJson(res, 200, { isRepo: false, changedFiles: [], diffText: "" }, origin);
       return;
@@ -983,7 +1085,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "GET" && reqUrl.pathname === "/git/history") {
-    const { qmdPath, projectDir } = getActiveDoc();
+    const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
     if (!qmdPath || !projectDir) {
       sendJson(res, 200, { isRepo: false, commits: [] }, origin);
       return;
@@ -1026,8 +1130,10 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/restore") {
-    const { qmdPath, projectDir } = getActiveDoc();
     const body = await readJsonBody(req);
+    const target = docTargetFromPath(body.path);
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
     const hash = String(body.hash || "").trim();
     if (!qmdPath || !projectDir || !/^[0-9a-fA-F]{4,40}$/.test(hash)) {
       sendJson(res, 400, { error: "Invalid restore request" }, origin);
@@ -1045,7 +1151,9 @@ export function createApiServer({ getActiveDoc, switchDocument, closeDocument, t
   }
 
       if (req.method === "GET" && reqUrl.pathname === "/preview/status") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         const info = await getPreviewStatusInfo(qmdPath, projectDir);
         sendJson(res, 200, info, origin);
         return;
@@ -1183,18 +1291,22 @@ ${runtimeScript}`;
 }
 
       if (req.method === "POST" && reqUrl.pathname === "/render") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const renderBody = await readJsonBody(req).catch(() => ({}));
+        const target = docTargetFromPath(renderBody.path);
+        if (target.error) { sendJson(res, 400, { ok: false, error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         if (!qmdPath || !projectDir) {
           sendJson(res, 400, { ok: false, error: "No active document open" }, origin);
           return;
         }
         if (renderInFlight) {
-          sendJson(res, 409, { ok: false, error: "A render is already in progress" }, origin);
+          sendJson(res, 409, { ok: false, error: `A render is already in progress for ${renderInFlightFor ? path.basename(renderInFlightFor) : "another document"}`, renderingPath: renderInFlightFor }, origin);
           return;
         }
 
         renderInFlight = true;
-        lastRenderError = null;
+        renderInFlightFor = qmdPath;
+        lastRenderErrorByPath.delete(qmdPath);
         try {
           const rawQmd = await fs.readFile(qmdPath, "utf8");
           const yamlFormats = extractYamlFormatKeys(rawQmd);
@@ -1211,17 +1323,21 @@ ${runtimeScript}`;
           const info = await getPreviewStatusInfo(qmdPath, projectDir);
           sendJson(res, 200, { ok: true, ...info }, origin);
         } catch (err) {
-          lastRenderError = String(err.stderr || err.stdout || err.message || "Quarto render failed").trim();
-          sendJson(res, 500, { ok: false, error: lastRenderError }, origin);
+          const message = String(err.stderr || err.stdout || err.message || "Quarto render failed").trim();
+          lastRenderErrorByPath.set(qmdPath, message);
+          sendJson(res, 500, { ok: false, error: message }, origin);
         } finally {
           renderInFlight = false;
+          renderInFlightFor = null;
         }
         return;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/extensions/check") {
-        const { qmdPath, projectDir } = getActiveDoc();
         const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         const rawQmd = qmdPath ? await fs.readFile(qmdPath, "utf8").catch(() => "") : "";
         const formats = body.format && body.format !== "all"
           ? [String(body.format).trim()]
@@ -1238,12 +1354,14 @@ ${runtimeScript}`;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/extensions/install") {
-        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const projectDir = target.projectDir || workspaceRootFrom(body.workspaceDir);
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const repo = String(body.repo || "").trim();
         if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repo)) {
           sendJson(res, 400, { error: "Invalid Quarto extension repository" }, origin);
@@ -1259,12 +1377,14 @@ ${runtimeScript}`;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/export") {
-        const { qmdPath, projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath, projectDir } = target;
         if (!qmdPath || !projectDir) {
           sendJson(res, 400, { error: "No active document open" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const format = String(body.format || "").trim();
         if (!format || (format !== "all" && !/^[a-zA-Z0-9_-]+$/.test(format))) {
           sendJson(res, 400, { error: "Invalid Quarto output format identifier" }, origin);
@@ -1307,7 +1427,9 @@ ${runtimeScript}`;
       }
 
       if (req.method === "GET" && reqUrl.pathname === "/theme-css") {
-        const { projectDir } = getActiveDoc();
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { projectDir } = target;
         const cssPath = projectDir ? path.join(projectDir, "studio-theme.css") : "";
         const content = cssPath ? await fs.readFile(cssPath, "utf8").catch(() => "") : "";
         sendJson(res, 200, { content, path: cssPath }, origin);
@@ -1315,12 +1437,14 @@ ${runtimeScript}`;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/theme-css") {
-        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { projectDir } = target;
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const cssPath = path.join(projectDir, "studio-theme.css");
         await fs.writeFile(cssPath, String(body.content || ""), "utf8");
         sendJson(res, 200, { ok: true, filename: "studio-theme.css" }, origin);
@@ -1328,12 +1452,14 @@ ${runtimeScript}`;
       }
 
       if (req.method === "POST" && reqUrl.pathname === "/slide/upload-asset") {
-        const { projectDir } = getActiveDoc();
+        const body = await readJsonBody(req);
+        const target = docTargetFromPath(body.path);
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { projectDir } = target;
         if (!projectDir) {
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const body = await readJsonBody(req);
         const safeName = path.basename(String(body.filename || "asset.png"));
         const b64 = String(body.data_base64 || body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "");
         const assetsOut = path.join(projectDir, "assets");

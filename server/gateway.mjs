@@ -52,13 +52,48 @@ async function serveStaticFile(res, rootDir, relPath) {
   }
 }
 
-export function createAppServer({ appDir, getActiveDoc }) {
+export function createAppServer({ appDir, getActiveDoc, isOpenDoc }) {
   const appRoot = path.resolve(appDir);
 
   return http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
 
     if (reqUrl.pathname === "/preview" || reqUrl.pathname.startsWith("/preview/")) {
+      // Doc-scoped form: /preview/doc/<url-encoded absolute .qmd path>/<file...>
+      // The remainder is resolved inside that document's own folder, so a
+      // preview URL stays valid no matter which tab is currently active.
+      if (reqUrl.pathname.startsWith("/preview/doc/")) {
+        const rest = reqUrl.pathname.slice("/preview/doc/".length);
+        const slashIdx = rest.indexOf("/");
+        const encodedDoc = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+        const rawSub = slashIdx === -1 ? "" : rest.slice(slashIdx + 1);
+        let docPath;
+        let subPath;
+        try {
+          docPath = decodeURIComponent(encodedDoc);
+          subPath = decodeURIComponent(rawSub);
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+          res.end("Invalid path");
+          return;
+        }
+        const resolved = path.resolve(docPath);
+        if (
+          path.extname(resolved).toLowerCase() !== ".qmd" ||
+          (typeof isOpenDoc === "function" && !isOpenDoc(resolved))
+        ) {
+          res.writeHead(404, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+          res.end("No such open document");
+          return;
+        }
+        if (!subPath) {
+          subPath = `${path.basename(resolved, path.extname(resolved))}.html`;
+        }
+        await serveStaticFile(res, path.dirname(resolved), subPath);
+        return;
+      }
+
+      // Legacy form: resolved against the server's fallback active document.
       const { qmdPath, projectDir } = typeof getActiveDoc === "function" ? getActiveDoc() : {};
       if (!qmdPath || !projectDir) {
         res.writeHead(404, { "Content-Type": "text/plain", "Cache-Control": "no-store" });

@@ -284,7 +284,7 @@ export function createSlideTheme(ctx) {
     let userPresets = {};
     try {
       const [cssRes, preRes] = await Promise.all([
-        fetch(`${ctx.API}/theme-css`, { cache: "no-store" }),
+        fetch(`${ctx.API}/theme-css?path=${encodeURIComponent(ctx.getDocPath ? ctx.getDocPath() || "" : "")}`, { cache: "no-store" }),
         fetch(`${ctx.API}/theme-presets`, { cache: "no-store" })
       ]);
       if (cssRes.ok) existingCss = (await cssRes.json()).content || "";
@@ -703,7 +703,7 @@ export function createSlideTheme(ctx) {
       await fetch(`${ctx.API}/theme-css`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: cssOutput })
+        body: JSON.stringify({ content: cssOutput, path: ctx.getDocPath ? ctx.getDocPath() : undefined })
       }).catch(() => {});
       const updatedQmd = updateFrontmatter(ctx.getQmd(), state);
       overlay.remove();

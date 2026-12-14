@@ -18,6 +18,7 @@ export function createSlideEditorController({
   previewFrame,
   previewPane,
   getQmd,
+  getDocPath,
   applyQmdUpdate,
   appConfirm,
   appAlert,
@@ -101,22 +102,28 @@ export function createSlideEditorController({
     return hasYamlTitle() ? hIdx - 1 : hIdx;
   };
 
-  const RESTORE_KEY = "qps.slideRestore";
+  const RESTORE_KEY_BASE = "qps.slideRestore";
+  const restoreKey = () => {
+    let p = "";
+    try { p = getDocPath ? String(getDocPath() || "") : ""; } catch {}
+    return p ? `${RESTORE_KEY_BASE}:${p}` : RESTORE_KEY_BASE;
+  };
 
   const captureSlideRestore = (opts = {}) => {
     try {
+      const key = restoreKey();
       if (opts.jumpToLast) {
-        sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ jumpToLast: true }));
+        sessionStorage.setItem(key, JSON.stringify({ jumpToLast: true }));
         return;
       }
       if (typeof opts.h === "number") {
-        sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ h: Math.max(0, opts.h), v: Math.max(0, opts.v || 0) }));
+        sessionStorage.setItem(key, JSON.stringify({ h: Math.max(0, opts.h), v: Math.max(0, opts.v || 0) }));
         return;
       }
       const deck = getDeck();
       const idx = deck && typeof deck.getIndices === "function" ? deck.getIndices() : null;
       if (idx && typeof idx.h === "number") {
-        sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ h: Math.max(0, idx.h), v: Math.max(0, idx.v || 0) }));
+        sessionStorage.setItem(key, JSON.stringify({ h: Math.max(0, idx.h), v: Math.max(0, idx.v || 0) }));
       }
     } catch {}
   };
@@ -127,9 +134,10 @@ export function createSlideEditorController({
     if (!deck || !doc) return;
     let raw = null;
     try {
-      raw = sessionStorage.getItem(RESTORE_KEY);
+      const key = restoreKey();
+      raw = sessionStorage.getItem(key);
       if (!raw) return;
-      sessionStorage.removeItem(RESTORE_KEY);
+      sessionStorage.removeItem(key);
     } catch {
       return;
     }
@@ -185,6 +193,7 @@ export function createSlideEditorController({
   const sharedCtx = {
     API: API_BASE,
     getQmd,
+    getDocPath,
     saveQmd,
     splitSlides,
     getDeck,
@@ -603,7 +612,7 @@ export function createSlideEditorController({
       const res = await fetch(`${API_BASE}/slide/upload-asset`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, data_base64: base64 })
+        body: JSON.stringify({ filename: file.name, data_base64: base64, path: getDocPath ? getDocPath() : undefined })
       });
       if (res.ok) {
         const data = await res.json();
@@ -1089,5 +1098,5 @@ export function createSlideEditorController({
     }
   };
 
-  return { setActive, onPreviewIframeLoaded, applyFormatCommand, presentFullScreen, captureSlideRestore };
+  return { setActive, onPreviewIframeLoaded, applyFormatCommand, presentFullScreen, captureSlideRestore, flushPendingEdits };
 }

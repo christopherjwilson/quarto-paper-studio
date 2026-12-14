@@ -19,7 +19,7 @@
             <button type="button" data-file-action="new-blank">New Blank Document...</button>
             <button type="button" id="btn-new-from-template">New from Template...</button>
             <button type="button" id="btn-save-as" class="menu-item"><span>Save As...</span><kbd>Ctrl+Shift+S</kbd></button>
-            <button type="button" id="btn-close-doc" class="menu-item"><span>Close Document</span></button>
+            <button type="button" id="btn-close-doc" class="menu-item"><span>Close Tab</span><kbd>Ctrl+W</kbd></button>
             <button type="button" id="btn-close-workspace" class="menu-item"><span>Close Workspace Folder</span></button>
             <div class="dropdown-divider"></div>
             <button type="button" id="btn-stop" class="menu-danger">Stop Server</button>
@@ -79,6 +79,11 @@
         <button type="button" id="btn-save" class="primary" disabled>Save</button>
       </div>
     </nav>
+
+    <div id="tab-strip" class="hidden">
+      <div id="tab-list" role="tablist" aria-label="Open documents"></div>
+      <button type="button" id="btn-new-tab" title="Open a document from the workspace">+</button>
+    </div>
 
     <div id="format-bar" aria-label="Document Formatting">
       <div class="toolbar-group" id="toolbar-center"></div>
