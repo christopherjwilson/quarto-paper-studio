@@ -11,3 +11,4 @@ studio.log
 node_modules/
 .studio-filter-meta.yml
 app/dist/
+AGENTS.md
