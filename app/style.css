@@ -1,10 +1,21 @@
 :root {
-  --bg: #ffffff;
-  --surface: #f6f8fa;
-  --border: #d0d7de;
-  --text: #1f2328;
-  --muted: #59636e;
-  --accent: #0969da;
+  /* Paper theme defaults (see PRESETS in app/src/appearance-modal.js);
+     applyAppearance() replaces these from the saved theme on load. */
+  --bg: #f2f2ee;
+  --editor-bg: #fdfdfc;
+  --surface: #ecede7;
+  --border: #d7d8cf;
+  --text: #2a2d28;
+  --muted: #5f6358;
+  --accent: #245ec4;
+  --accent-hover: #1f53ab;
+  --on-accent: #ffffff;
+  --heading-color: #1e211d;
+  --selection-bg: #dbe7f8;
+  --success: #1f7350;
+  --warning: #8a5a00;
+  --danger: #b42318;
+  color-scheme: light;
   --toolbar-h: 44px;
   --sidebar-w: 240px;
 }
@@ -751,8 +762,9 @@ body.mode-edit .cm-content {
   background: var(--bg);
   color: var(--text);
   border-radius: 8px;
-  width: 440px;
+  width: 560px;
   max-width: 92vw;
+  max-height: calc(100vh - 32px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -796,6 +808,8 @@ body.mode-edit .cm-content {
   padding: 14px 16px;
   display: grid;
   gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 #appearance-form label {
@@ -815,12 +829,113 @@ body.mode-edit .cm-content {
   font-family: inherit;
 }
 
-.preset-row {
+.preset-head {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  justify-content: space-between;
   font-size: 12px;
   font-weight: 600;
+}
+
+.theme-state {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .theme-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Selector is prefixed so it beats the generic #appearance-modal button rule */
+#appearance-modal .theme-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#appearance-modal .theme-card:hover {
+  background: var(--hover-bg);
+}
+
+#appearance-modal .theme-card.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.theme-swatch {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--sw-bg);
+  color: var(--sw-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.theme-aa {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.theme-dots {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 3px;
+}
+
+.theme-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+}
+
+.theme-card-text {
+  min-width: 0;
+}
+
+.theme-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.theme-source {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.appearance-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .color-row {
@@ -3946,4 +4061,101 @@ body.zen-mode #floating-toolbar.is-docked-top {
 
 #zen-status-pill.is-dirty .zen-dot {
   background: #cf222e;
+}
+
+/* ==========================================================================
+   Editor themes — token-driven overrides (see PRESETS in
+   app/src/appearance-modal.js). Later rules deliberately override the
+   legacy hardcoded blues/greys above so every preset — including dark
+   accents whose ink is dark, not white — stays coherent across the
+   toolbar/save/render primaries, the CodeMirror surface, and rich widgets.
+   ========================================================================== */
+
+/* Primary buttons: ink must follow the accent (light accents such as
+   violet or ochre take dark text, not white). */
+#toolbar button.primary,
+.meta-panel-form .meta-panel-save.primary,
+#meta-modal button.primary,
+#appearance-modal button.primary,
+.welcome-actions button.primary,
+#menubar #btn-save.is-primary,
+#btn-render.is-primary,
+#btn-render.is-rendering,
+#btn-render[data-state="rendering"],
+.qps-dialog-btn.primary,
+.qps-slide-bar button.accent {
+  color: var(--on-accent, #ffffff);
+}
+
+#toolbar button.primary:hover,
+#menubar #btn-save.is-primary:hover,
+#btn-render.is-primary:hover,
+#btn-render.is-rendering:hover {
+  background: var(--accent-hover, var(--accent));
+  border-color: var(--accent-hover, var(--accent));
+}
+
+#btn-render[data-state="rendering"] .btn-status-dot {
+  background: var(--on-accent, #ffffff);
+}
+
+/* CodeMirror surface: page, headings, selection, active line, brackets */
+#preview-pane {
+  background: var(--editor-bg, #ffffff);
+}
+
+.cm-lp-h1,
+.cm-lp-h2,
+.cm-lp-h3,
+.cm-heading-4,
+.cm-heading-5 {
+  color: var(--heading-color, var(--text));
+}
+
+.cm-editor ::selection {
+  background: var(--selection-bg, var(--cite-bg, #dbe7f8));
+}
+
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused .cm-selectionBackground {
+  background-color: var(--selection-bg, var(--cite-bg, #dbe7f8));
+}
+
+.cm-activeLine {
+  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.cm-matchingBracket {
+  background: var(--cite-bg, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 2px;
+}
+
+/* Semantic status colours follow the theme (legible on dark chrome too) */
+.cm-rich-callout-tip {
+  border-left-color: var(--success, #1a7f37);
+}
+
+.cm-rich-callout-warning {
+  border-left-color: var(--warning, #8a5a00);
+}
+
+.cm-rich-callout-important,
+.cm-rich-callout-caution {
+  border-left-color: var(--danger, #b42318);
+}
+
+#toolbar button.danger,
+.git-deps-missing,
+.qps-slide-bar button.danger {
+  color: var(--danger, #b42318);
+}
+
+.qps-slide-bar button.danger {
+  border-color: color-mix(in srgb, var(--danger, #b42318) 40%, transparent);
+}
+
+.doc-tab-error-dot,
+#status-text[data-state="error"]::before {
+  background: var(--danger, #b42318);
 }

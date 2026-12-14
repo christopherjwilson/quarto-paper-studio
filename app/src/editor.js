@@ -14,7 +14,7 @@ import { livePreviewPlugin, yamlFoldField } from "./live-preview.js";
 import { bibEntriesField, blockWidgetsField, inlineWidgetsPlugin, blockMeasurePlugin, expandedBlockNavKeymap, expandedBlockClickHandler } from "./rich-widgets.js";
 
 const markdownHighlightStyle = HighlightStyle.define([
-  { tag: tags.heading, fontWeight: "700", color: "var(--text)" },
+  { tag: tags.heading, fontWeight: "700", color: "var(--heading-color, var(--text))" },
   { tag: tags.strong, fontWeight: "700" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.link, color: "var(--accent)", textDecoration: "underline" },
