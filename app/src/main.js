@@ -1146,7 +1146,18 @@ document.addEventListener("click", closeAllMenus);
 
 document.getElementById("btn-close-doc")?.addEventListener("click", closeActiveTab);
 document.getElementById("btn-new-tab")?.addEventListener("click", () => {
-  if (workspaceDir && typeof window.__qpsOpenFilesSidebar === "function") {
+  if (!workspaceDir) {
+    handleFileAction("/file/open");
+    return;
+  }
+  const filesSidebar = document.getElementById("outline-sidebar");
+  const filesVisible = !!filesSidebar && !filesSidebar.classList.contains("hidden");
+  if (filesVisible && typeof window.__qpsCreateNewWorkspaceFile === "function") {
+    // The Files list is already open (the usual case when clicking "+"
+    // next to a tab): go straight to creating a new workspace document
+    // instead of re-opening an already-open sidebar, which looks dead.
+    window.__qpsCreateNewWorkspaceFile();
+  } else if (typeof window.__qpsOpenFilesSidebar === "function") {
     window.__qpsOpenFilesSidebar();
   } else {
     handleFileAction("/file/open");
@@ -3207,7 +3218,7 @@ if (saveBtn) {
   }
 
   window.__qpsRefreshFiles = refreshFilesList;
-  window.__qpsOpenFilesSidebar = () => openSidebarToTab("files");
+  window.__qpsOpenFilesSidebar = () => openLeftSidebarToTab("files");
 
   async function createNewWorkspaceFile() {
     const rawName = await appPrompt({
@@ -3255,6 +3266,8 @@ if (saveBtn) {
   }
 
   newWorkspaceFileBtn?.addEventListener("click", createNewWorkspaceFile);
+  // Let the tab strip "+" reuse the same new-document flow.
+  window.__qpsCreateNewWorkspaceFile = createNewWorkspaceFile;
 
   async function saveDocumentAs() {
     closeAllMenus();
@@ -3367,7 +3380,7 @@ if (saveBtn) {
       saveDocumentAs();
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
       e.preventDefault();
-      openSidebarToTab("files");
+      openLeftSidebarToTab("files");
     }
   });
 })();
