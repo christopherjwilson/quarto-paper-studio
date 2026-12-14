@@ -98,10 +98,15 @@ const ICON = {
   diagram: svg('<circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>'),
   image: svg('<rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline>'),
   book: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>'),
-  footnote: svg('<line x1="12" y1="6" x2="12" y2="18"></line><line x1="6.34" y1="9" x2="17.66" y2="15"></line><line x1="17.66" y1="9" x2="6.34" y2="15"></line>')
+  footnote: svg('<line x1="12" y1="6" x2="12" y2="18"></line><line x1="6.34" y1="9" x2="17.66" y2="15"></line><line x1="17.66" y1="9" x2="6.34" y2="15"></line>'),
+  text: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>'),
+  message: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>'),
+  columns: svg('<rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="12" y1="3" x2="12" y2="21"></line>'),
+  palette: svg('<circle cx="13.5" cy="6.5" r="0.5"></circle><circle cx="17.5" cy="10.5" r="0.5"></circle><circle cx="8.5" cy="7.5" r="0.5"></circle><circle cx="6.5" cy="12.5" r="0.5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>'),
+  trash: svg('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
-export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite, onOpenDiagram, onSlideFormat }) {
+export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
   if (!container) return;
   container.classList.add("floating-toolbar");
   container.innerHTML = `
@@ -124,8 +129,31 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
         <button type="button" class="slide-only-tool" data-action="fragment" title="Toggle Slide Fragment Animation">Fragment</button>
         <span class="toolbar-sep paper-only-tool"></span>
       </span>
-      <button type="button" class="float-insert-toggle paper-only-tool" id="float-insert-toggle" title="Insert at cursor" aria-haspopup="menu">${ICON.plus}<span>Insert</span></button>
-      <span id="float-slide-slot"></span>
+      <button type="button" class="float-insert-toggle" id="float-insert-toggle" title="Insert at cursor" aria-haspopup="menu">${ICON.plus}<span>Insert</span></button>
+      <span id="float-slide-slot">
+        <span class="dropdown slide-menu-wrap slide-only-tool">
+          <button type="button" id="float-slide-menu-toggle" title="Slide actions" aria-haspopup="menu">Slide <span class="menu-caret" aria-hidden="true">&#9662;</span></button>
+          <div class="dropdown-menu dropdown-menu-right hidden float-slide-dropdown" id="float-slide-menu" role="menu">
+            <div class="dropdown-label">This Slide</div>
+            <button type="button" data-action="slide-menu-bg" class="menu-item"><span class="menu-check"></span><span class="menu-icon">${ICON.image}</span><span class="menu-label">Slide Background...</span></button>
+            <button type="button" data-action="slide-menu-notes" class="menu-item"><span class="menu-check"></span><span class="menu-icon">${ICON.text}</span><span class="menu-label">Speaker Notes...</span></button>
+            <div class="dropdown-divider"></div>
+            <div class="dropdown-label">Whole Deck</div>
+            <button type="button" data-action="slide-menu-theme" class="menu-item"><span class="menu-check"></span><span class="menu-icon">${ICON.palette}</span><span class="menu-label">Deck Theme...</span></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" data-action="slide-menu-delete" class="menu-item menu-danger"><span class="menu-check"></span><span class="menu-icon">${ICON.trash}</span><span class="menu-label">Delete Slide</span></button>
+          </div>
+        </span>
+      </span>
+    </div>
+    <div class="float-insert-menu hidden" id="float-slide-insert-menu" role="menu">
+      <button type="button" data-action="slide-insert-text" title="Insert a text block"><span class="menu-icon">${ICON.text}</span><span class="menu-label">Text</span></button>
+      <button type="button" data-action="slide-insert-bullets" title="Insert a bulleted list"><span class="menu-icon">${ICON.ul}</span><span class="menu-label">Bullets</span></button>
+      <button type="button" data-action="slide-insert-callout" title="Insert a callout"><span class="menu-icon">${ICON.message}</span><span class="menu-label">Callout</span></button>
+      <button type="button" data-action="slide-insert-columns" title="Insert two columns"><span class="menu-icon">${ICON.columns}</span><span class="menu-label">2 Columns</span></button>
+      <button type="button" data-action="slide-insert-image" title="Insert an image"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Image</span></button>
+      <button type="button" data-action="slide-insert-diagram" title="Insert a diagram"><span class="menu-icon">${ICON.diagram}</span><span class="menu-label">Diagram</span></button>
+      <button type="button" data-action="slide-insert-chunk" title="Insert an R code chunk"><span class="menu-icon">${ICON.code}</span><span class="menu-label">R Code Chunk</span></button>
     </div>
     <div class="float-insert-menu hidden" id="float-insert-menu" role="menu">
       <button type="button" data-action="chunk" title="Insert a code chunk"><span class="menu-icon">${ICON.code}</span><span class="menu-label">Code Chunk</span></button>
@@ -142,7 +170,16 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
 
   const fileInput = container.querySelector("#toolbar-image-input");
   const insertMenu = container.querySelector("#float-insert-menu");
+  const slideInsertMenu = container.querySelector("#float-slide-insert-menu");
   const insertToggle = container.querySelector("#float-insert-toggle");
+  const slideMenuToggle = container.querySelector("#float-slide-menu-toggle");
+  const slideMenu = container.querySelector("#float-slide-menu");
+
+  function closeFloatMenus() {
+    insertMenu?.classList.add("hidden");
+    slideInsertMenu?.classList.add("hidden");
+    slideMenu?.classList.add("hidden");
+  }
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
@@ -154,7 +191,22 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
 
   insertToggle?.addEventListener("click", (e) => {
     e.stopPropagation();
-    insertMenu?.classList.toggle("hidden");
+    const target = document.body.classList.contains("mode-slides") ? slideInsertMenu : insertMenu;
+    const other = target === slideInsertMenu ? insertMenu : slideInsertMenu;
+    other?.classList.add("hidden");
+    slideMenu?.classList.add("hidden");
+    target?.classList.toggle("hidden");
+  });
+
+  slideMenuToggle?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    insertMenu?.classList.add("hidden");
+    slideInsertMenu?.classList.add("hidden");
+    slideMenu?.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!container.contains(e.target)) closeFloatMenus();
   });
 
   container.addEventListener("mousedown", (e) => {
@@ -164,12 +216,22 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
 
   container.addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
-    if (!btn || btn.id === "float-insert-toggle") return;
+    if (!btn || btn.id === "float-insert-toggle" || btn.id === "float-slide-menu-toggle") return;
     if (!btn.closest(".float-bar-main") && btn.closest(".float-insert-menu")) {
-      insertMenu?.classList.add("hidden");
+      closeFloatMenus();
     }
     const action = btn.dataset.action;
     if (document.body.classList.contains("mode-slides")) {
+      if (action && action.startsWith("slide-insert-")) {
+        closeFloatMenus();
+        if (onSlideInsert) await onSlideInsert(action.slice("slide-insert-".length));
+        return;
+      }
+      if (action && action.startsWith("slide-menu-")) {
+        closeFloatMenus();
+        if (onSlideAction) await onSlideAction(action.slice("slide-menu-".length));
+        return;
+      }
       if (onSlideFormat) await onSlideFormat(action);
       return;
     }
@@ -300,7 +362,7 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
   function hide() {
     container.classList.add("hidden");
     container.classList.remove("is-docked", "is-docked-top", "is-slide-dock");
-    insertMenu?.classList.add("hidden");
+    closeFloatMenus();
   }
 
   function sync() {
@@ -313,7 +375,10 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
       container.classList.remove("is-docked", "is-docked-top");
       container.style.left = "";
       container.style.top = "";
+      // Close insert popovers on sync, but leave the Slide menu to its
+      // toggle/outside-click handling (sync fires on selection changes).
       insertMenu?.classList.add("hidden");
+      slideInsertMenu?.classList.add("hidden");
       return;
     }
 

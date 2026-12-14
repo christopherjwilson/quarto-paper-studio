@@ -454,7 +454,9 @@ mountFormattingToolbar({
   onUploadImage: uploadAndInsertImage,
   onZoteroCite: insertZoteroCayw,
   onOpenDiagram: () => openDiagramDesignerForEditor(),
-  onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd)
+  onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd),
+  onSlideInsert: (kind) => slideEditor?.insertSlideBlock(kind),
+  onSlideAction: (action) => slideEditor?.openSlideAction(action)
 });
 
 const slideSlot = document.getElementById("float-slide-slot");

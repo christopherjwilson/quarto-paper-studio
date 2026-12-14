@@ -3845,6 +3845,215 @@ body.zen-mode #floating-toolbar.is-docked-top {
 }
 
 /* ==========================================================================
+   UI v6 — Slide Editor chrome aligned with the app (no bottom dock)
+   ========================================================================== */
+
+/* In slide mode the Slides sidebar replaces Files, and Outline would just
+   duplicate the slide list — hide both toggles (Metadata stays: the title
+   slide's fields live there). Also keeps Files from showing a stale
+   active state while the slide sidebar is the visible panel. */
+body.mode-slides #btn-workspace-toggle,
+body.mode-slides #btn-outline-toggle {
+  display: none !important;
+}
+
+/* Slides sidebar: app-sidebar pattern (flat rows, width token, header row
+   with the "+ Slide" button mirroring the Files pane's "+ New") */
+#qps-slide-sidebar {
+  width: calc(var(--sidebar-w, 240px) * var(--ui-scale, 1));
+  background: var(--surface, #f6f8fa);
+  padding: 0;
+  gap: 0;
+}
+
+.qps-slide-sidebar-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border, #d0d7de);
+}
+
+.qps-add-slide-wrap {
+  position: relative;
+}
+
+.qps-add-slide-menu {
+  left: auto;
+  right: 0;
+  min-width: 230px;
+}
+
+#qps-slide-thumb-list {
+  padding: 6px;
+}
+
+.qps-slide-thumb-card {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 8px;
+  position: relative;
+}
+
+.qps-slide-thumb-card:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.qps-slide-thumb-card.active {
+  background: var(--bg, #ffffff);
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--accent, #0969da);
+  font-weight: 600;
+}
+
+.qps-slide-thumb-title {
+  flex: 1;
+}
+
+.qps-thumb-notes {
+  font-size: 10px;
+  color: var(--muted, #59636e);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 999px;
+  padding: 1px 6px;
+  flex: none;
+}
+
+.qps-thumb-delete {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--muted, #59636e);
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.qps-slide-thumb-card:hover .qps-thumb-delete,
+.qps-slide-thumb-card:focus-within .qps-thumb-delete {
+  opacity: 0.65;
+}
+
+.qps-thumb-delete:hover {
+  opacity: 1 !important;
+  background: color-mix(in srgb, var(--danger, #b42318) 12%, transparent);
+  color: var(--danger, #b42318);
+}
+
+/* Contextual block bar (selected slide block: Fragment / Delete) */
+.qps-block-bar {
+  position: fixed;
+  z-index: 1200;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(31, 35, 40, 0.16), 0 2px 6px rgba(31, 35, 40, 0.08);
+  padding: 3px;
+  font-family: inherit;
+}
+
+.qps-block-bar.is-visible {
+  display: inline-flex;
+}
+
+.qps-block-bar-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #59636e);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.qps-block-bar button {
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--text, #1f2328);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qps-block-bar button:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.qps-block-bar button.danger {
+  color: var(--danger, #b42318);
+}
+
+/* Mermaid overlay bar: same light pill language as the floating toolbar */
+.qps-mermaid-overlay-bar {
+  position: fixed;
+  z-index: 10020;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(31, 35, 40, 0.16), 0 2px 6px rgba(31, 35, 40, 0.08);
+  padding: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.qps-overlay-btn {
+  background: transparent;
+  color: var(--text, #1f2328);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+  font-weight: 600;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.qps-overlay-btn:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.qps-overlay-btn-accent {
+  color: var(--accent, #0969da);
+}
+
+.qps-overlay-btn-primary {
+  background: var(--accent, #0969da);
+  color: var(--on-accent, #ffffff);
+}
+
+.qps-overlay-btn-primary:hover {
+  background: var(--accent-hover, #054f9e);
+}
+
+.qps-overlay-btn-danger {
+  background: var(--danger, #b42318);
+  color: #ffffff;
+}
+
+.qps-overlay-btn-danger:hover {
+  background: var(--danger-hover, #a40e26);
+}
+
+/* Slide ▾ dropdown inside the floating bar */
+.float-slide-dropdown {
+  top: calc(100% + 6px);
+  min-width: 235px;
+}
+
+/* ==========================================================================
    UI v4 — File/View/Advanced menus (left), icon columns, zoom submenus
    ========================================================================== */
 

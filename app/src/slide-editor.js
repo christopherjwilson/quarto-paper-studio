@@ -201,7 +201,8 @@ export function createSlideEditorController({
     hasYamlTitle,
     getActiveContentSlideIndex,
     insertIntoCurrentSlide,
-    appAlert
+    appAlert,
+    appConfirm
   };
 
   const mermaid = createSlideMermaid(sharedCtx);
@@ -461,6 +462,37 @@ export function createSlideEditorController({
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { jumpToLast: true, autoRender: true });
   };
 
+  // Delete the slide at a DOM section index (0 = title slide when present),
+  // regardless of which slide is currently active (per-thumbnail delete).
+  const deleteSlideAt = async (domIdx) => {
+    await flushPendingEdits();
+    const { frontmatter, slides } = splitSlides(getQmd());
+    const contentIdx = hasYamlTitle() ? domIdx - 1 : domIdx;
+    if (contentIdx < 0) {
+      await appAlert({ title: "Cannot Delete", message: "The YAML Title Slide cannot be deleted." });
+      return;
+    }
+    if (!slides[contentIdx]) return;
+    if (slides.length <= 1) {
+      await appAlert({ title: "Cannot Delete", message: "Cannot delete the only remaining content slide." });
+      return;
+    }
+    const titleMatch = slides[contentIdx].match(/^#{1,2}\s+(.+?)(?:\s*\{[^}]*\})?\s*$/m);
+    const label = titleMatch ? titleMatch[1].trim() : `Slide ${domIdx + 1}`;
+    const ok = await appConfirm({
+      title: "Delete Slide",
+      message: `Remove "${label}" and all of its contents?`,
+      confirmLabel: "Delete Slide",
+      danger: true
+    });
+    if (!ok) return;
+    slides.splice(contentIdx, 1);
+    const newDomCount = slides.length + (hasYamlTitle() ? 1 : 0);
+    const h = Math.max(0, Math.min(domIdx, Math.max(0, newDomCount - 1)));
+    selectedItem = null;
+    await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { h, v: 0, autoRender: true });
+  };
+
   const deleteCurrentSlide = async () => {
     const { frontmatter, slides } = splitSlides(getQmd());
     const contentIdx = getActiveContentSlideIndex(slides);
@@ -525,6 +557,45 @@ export function createSlideEditorController({
     }
     selectedItem = null;
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
+  };
+
+  // Floating-bar Insert popover (slide variant): kinds mirror the old dock
+  // buttons (+ Text / + Bullets / + Callout / + 2 Columns / + Image /
+  // + Diagram / + R Chunk), now behind the shared Insert menu component.
+  let slideImgInputEl = null;
+  const insertSlideBlock = async (kind) => {
+    switch (kind) {
+      case "text":
+        await insertIntoCurrentSlide("New text block");
+        break;
+      case "bullets":
+        await insertIntoCurrentSlide("- First item\n- Second item");
+        break;
+      case "callout":
+        await insertIntoCurrentSlide('::: {.callout-note icon="false"}\n- **Key note:** Click to edit\n:::');
+        break;
+      case "columns":
+        await insertIntoCurrentSlide(':::: {.columns}\n::: {.column width="50%"}\n- Left point\n:::\n::: {.column width="50%"}\n- Right point\n:::\n::::');
+        break;
+      case "image":
+        if (slideImgInputEl) slideImgInputEl.click();
+        break;
+      case "diagram":
+        await mermaid.insertDefault();
+        break;
+      case "chunk":
+        await insertIntoCurrentSlide("```{r}\n#| echo: false\nplot(cars)\n```");
+        break;
+    }
+  };
+
+  // Floating-bar "Slide ▾" menu actions, grouped by scope in the UI:
+  // this slide (bg/notes/delete) vs whole deck (theme).
+  const openSlideAction = async (action) => {
+    if (action === "bg") await slideBg.openEditor();
+    else if (action === "notes") await slideNotes.openEditor();
+    else if (action === "theme") await slideTheme.openEditor();
+    else if (action === "delete-slide") await deleteCurrentSlide();
   };
 
   const toggleFragmentOnSelection = async () => {
@@ -623,6 +694,76 @@ export function createSlideEditorController({
     reader.readAsDataURL(file);
   };
 
+  // Contextual bar for the currently selected block inside the slide
+  // (Fragment / Delete), floating above the block — replaces the old
+  // always-on "Delete Item" dock button, which alerted when nothing was
+  // selected. Images keep their gizmo (with its own Delete in the badge).
+  let blockBarEl = null;
+  const BLOCK_LABELS = { column: "Column", fenceddiv: "Block", paragraph: "Text", rawlist: "List", callout: "Callout" };
+  const FRAGMENT_TYPES = new Set(["column", "fenceddiv", "paragraph", "rawlist"]);
+
+  const hideBlockBar = () => {
+    blockBarEl?.classList.remove("is-visible");
+  };
+
+  const ensureBlockBar = () => {
+    if (blockBarEl) return blockBarEl;
+    const bar = document.createElement("div");
+    bar.id = "qps-block-bar";
+    bar.className = "qps-block-bar";
+    bar.innerHTML = `
+      <span class="qps-block-bar-label">Block</span>
+      <button type="button" data-block-action="fragment" title="Toggle fragment animation">Fragment</button>
+      <button type="button" data-block-action="delete" class="danger" title="Delete this block">Delete</button>
+    `;
+    bar.addEventListener("mousedown", (e) => e.preventDefault());
+    bar.querySelector('[data-block-action="fragment"]').addEventListener("click", async () => {
+      await toggleFragmentOnSelection();
+    });
+    bar.querySelector('[data-block-action="delete"]').addEventListener("click", async () => {
+      await deleteSelectedBlock();
+      hideBlockBar();
+    });
+    document.body.appendChild(bar);
+    blockBarEl = bar;
+    return bar;
+  };
+
+  const showBlockBar = () => {
+    const item = selectedItem;
+    if (!active || !item?.el || item.type === "image") {
+      hideBlockBar();
+      return;
+    }
+    const doc = getIframeDoc();
+    if (!doc?.body.contains(item.el)) {
+      hideBlockBar();
+      return;
+    }
+    const bar = ensureBlockBar();
+    bar.querySelector(".qps-block-bar-label").textContent = BLOCK_LABELS[item.type] || "Block";
+    const fragBtn = bar.querySelector('[data-block-action="fragment"]');
+    if (fragBtn) fragBtn.style.display = FRAGMENT_TYPES.has(item.type) ? "" : "none";
+    bar.classList.add("is-visible");
+    const frameRect = previewFrame.getBoundingClientRect();
+    const r = item.el.getBoundingClientRect();
+    const barW = bar.offsetWidth || 180;
+    const barH = bar.offsetHeight || 36;
+    const margin = 8;
+    let left = Math.max(margin, Math.min(frameRect.left + r.left, window.innerWidth - barW - margin));
+    let top = frameRect.top + r.top - barH - margin;
+    const headerBottom = document.getElementById("app-header")?.getBoundingClientRect().bottom || 0;
+    if (top < headerBottom + margin) top = frameRect.top + r.bottom + margin;
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+  };
+
+  const selectBlock = (item) => {
+    selectedItem = item;
+    if (item?.el) showBlockBar();
+    else hideBlockBar();
+  };
+
   const buildSlideThumbnails = () => {
     const listEl = document.getElementById("qps-slide-thumb-list");
     const doc = getIframeDoc();
@@ -650,14 +791,23 @@ export function createSlideEditorController({
       card.append(num, title);
       if (sec.querySelector("aside.notes")) {
         const noteTag = document.createElement("span");
+        noteTag.className = "qps-thumb-notes";
         noteTag.textContent = "Notes";
-        noteTag.style.fontSize = "10px";
-        noteTag.style.padding = "1px 5px";
-        noteTag.style.borderRadius = "4px";
-        noteTag.style.border = "1px solid var(--border, #d0d7de)";
-        noteTag.style.marginLeft = "auto";
-        noteTag.style.opacity = "0.8";
         card.appendChild(noteTag);
+      }
+      const isTitleSlide = sec.id === "title-slide" || (idx === 0 && hasYamlTitle());
+      if (!isTitleSlide) {
+        const del = document.createElement("span");
+        del.className = "qps-thumb-delete";
+        del.textContent = "×";
+        del.title = "Delete slide";
+        del.setAttribute("role", "button");
+        del.setAttribute("aria-label", "Delete slide");
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteSlideAt(idx);
+        });
+        card.appendChild(del);
       }
       card.onclick = () => {
         if (deck && typeof deck.getIndices === "function") {
@@ -680,6 +830,10 @@ export function createSlideEditorController({
         display: none !important;
       }
       .reveal { left: 0 !important; width: 100% !important; }
+      /* Edit mode: Reveal's presentation chrome (arrows, progress, slide
+         number, overview toggle) duplicates the Slides sidebar + keyboard
+         navigation — hide it while editing, keep it for Present view. */
+      .reveal .controls, .reveal .progress, .reveal .slide-number, .slide-menu-button { display: none !important; }
       .reveal .slides section .fragment { opacity: 1 !important; visibility: visible !important; }
       .reveal .slides section .column:hover,
       .reveal .slides section .studio-fenced-div:hover,
@@ -833,7 +987,7 @@ export function createSlideEditorController({
         colEl.contentEditable = "true";
         if (!colEl.dataset.qpsFocusBound) {
           colEl.dataset.qpsFocusBound = "1";
-          colEl.addEventListener("focus", () => { selectedItem = { type: "column", index: colIdx, el: colEl }; });
+          colEl.addEventListener("focus", () => { selectBlock({ type: "column", index: colIdx, el: colEl }); });
           colEl.addEventListener("keydown", (e) => {
             if (e.key === "Tab") {
               e.preventDefault();
@@ -868,7 +1022,7 @@ export function createSlideEditorController({
         divEl.contentEditable = "true";
         if (!divEl.dataset.qpsFocusBound) {
           divEl.dataset.qpsFocusBound = "1";
-          divEl.addEventListener("focus", () => { selectedItem = { type: "fenceddiv", index: divIdx, el: divEl }; });
+          divEl.addEventListener("focus", () => { selectBlock({ type: "fenceddiv", index: divIdx, el: divEl }); });
           divEl.addEventListener("keydown", (e) => {
             if (e.key === "Tab") {
               e.preventDefault();
@@ -897,7 +1051,7 @@ export function createSlideEditorController({
         pEl.contentEditable = "true";
         if (!pEl.dataset.qpsFocusBound) {
           pEl.dataset.qpsFocusBound = "1";
-          pEl.addEventListener("focus", () => { selectedItem = { type: "paragraph", index: pIdx, el: pEl }; });
+          pEl.addEventListener("focus", () => { selectBlock({ type: "paragraph", index: pIdx, el: pEl }); });
           pEl.addEventListener("keydown", (e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -925,7 +1079,7 @@ export function createSlideEditorController({
         listEl.contentEditable = "true";
         if (!listEl.dataset.qpsFocusBound) {
           listEl.dataset.qpsFocusBound = "1";
-          listEl.addEventListener("focus", () => { selectedItem = { type: "rawlist", index: listIdx, el: listEl }; });
+          listEl.addEventListener("focus", () => { selectBlock({ type: "rawlist", index: listIdx, el: listEl }); });
           listEl.addEventListener("keydown", (e) => {
             if (e.key === "Tab") {
               e.preventDefault();
@@ -951,7 +1105,7 @@ export function createSlideEditorController({
         bodyEl.contentEditable = "true";
         if (!bodyEl.dataset.qpsFocusBound) {
           bodyEl.dataset.qpsFocusBound = "1";
-          bodyEl.addEventListener("focus", () => { selectedItem = { type: "callout", index: calloutIdx, el: bodyEl }; });
+          bodyEl.addEventListener("focus", () => { selectBlock({ type: "callout", index: calloutIdx, el: bodyEl }); });
         }
         wireEditableSync(bodyEl, async () => {
           const newBodyMd = domToMarkdown(bodyEl);
@@ -970,7 +1124,7 @@ export function createSlideEditorController({
       });
 
       mermaid.bindSection(sec, previewFrame, slideIdx);
-      slideImages.bindSection(sec, doc, slideIdx, (item) => { selectedItem = item; });
+      slideImages.bindSection(sec, doc, slideIdx, (item) => { selectedItem = item; hideBlockBar(); });
     });
 
     const deck = getDeck();
@@ -978,6 +1132,7 @@ export function createSlideEditorController({
       deck.__qpsSlideEventsBound = true;
       deck.on("slidechanged", () => {
         selectedItem = null;
+        hideBlockBar();
         mermaid.hideOverlayBar();
         slideImages.hideGizmo();
         captureSlideRestore();
@@ -1005,7 +1160,52 @@ export function createSlideEditorController({
     const sidebar = document.createElement("aside");
     sidebar.id = "qps-slide-sidebar";
     sidebar.className = "hidden";
-    sidebar.innerHTML = '<div class="qps-slide-sidebar-hdr">Slides</div><div id="qps-slide-thumb-list"></div>';
+    sidebar.innerHTML = '<div class="qps-slide-sidebar-hdr"><span>Slides</span></div><div id="qps-slide-thumb-list"></div>';
+
+    // "+ Slide" dropdown in the sidebar header (mirrors the Files pane's
+    // "+ New"): replaces the old bottom-dock <select> with an app-style menu.
+    const hdr = sidebar.querySelector(".qps-slide-sidebar-hdr");
+    const addWrap = document.createElement("div");
+    addWrap.className = "dropdown qps-add-slide-wrap";
+    const fileIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "panel-toggle qps-add-slide-btn";
+    addBtn.title = "Add a new slide";
+    addBtn.setAttribute("aria-haspopup", "menu");
+    addBtn.innerHTML = '+ Slide <span class="menu-caret" aria-hidden="true">&#9662;</span>';
+    const addMenu = document.createElement("div");
+    addMenu.className = "dropdown-menu dropdown-menu-right hidden qps-add-slide-menu";
+    addMenu.setAttribute("role", "menu");
+    const slideTemplates = [
+      ["bullets", "Title + Bullets (##)"],
+      ["section", "Section Header (#)"],
+      ["hero", "Hero Statement"],
+      ["columns", "Two Columns"],
+      ["showcase", "Split Showcase"],
+      ["metrics", "3-Column Metrics"],
+      ["cards", "4-Card Grid"]
+    ];
+    for (const [type, label] of slideTemplates) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "menu-item";
+      item.innerHTML = `<span class="menu-check"></span><span class="menu-icon">${fileIcon}</span><span class="menu-label">${label}</span>`;
+      item.addEventListener("click", async () => {
+        addMenu.classList.add("hidden");
+        await addSlideOfType(type);
+      });
+      addMenu.appendChild(item);
+    }
+    addBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      addMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      if (!addWrap.contains(e.target)) addMenu.classList.add("hidden");
+    });
+    addWrap.append(addBtn, addMenu);
+    hdr.appendChild(addWrap);
 
     const frameHost = document.createElement("div");
     frameHost.id = "qps-slide-frame-host";
@@ -1015,63 +1215,17 @@ export function createSlideEditorController({
       frameHost.appendChild(previewFrame);
     }
 
-    const dock = document.createElement("div");
-    dock.id = "qps-slide-dock";
-    dock.className = "qps-slide-bar hidden";
-
     const imgInput = document.createElement("input");
     imgInput.type = "file";
     imgInput.accept = "image/*";
     imgInput.style.display = "none";
     imgInput.onchange = () => { if (imgInput.files?.[0]) uploadAndInsertImage(imgInput.files[0]); imgInput.value = ""; };
     document.body.appendChild(imgInput);
+    slideImgInputEl = imgInput;
 
-    const slideSelect = document.createElement("select");
-    slideSelect.title = "Add New Slide";
-    slideSelect.innerHTML = `
-      <option value="">+ Add Slide...</option>
-      <option value="bullets">Title + Bullets (##)</option>
-      <option value="section">Section Header (#)</option>
-      <option value="hero">Hero Statement</option>
-      <option value="columns">Two Columns</option>
-      <option value="showcase">Split Showcase</option>
-      <option value="metrics">3-Column Metrics</option>
-      <option value="cards">4-Card Grid</option>
-    `;
-    slideSelect.onchange = async () => {
-      if (!slideSelect.value) return;
-      const t = slideSelect.value;
-      slideSelect.value = "";
-      await addSlideOfType(t);
-    };
-    dock.appendChild(slideSelect);
-
-    const dockActions = [
-      { label: "+ Text", fn: () => insertIntoCurrentSlide("New text block") },
-      { label: "+ Bullets", fn: () => insertIntoCurrentSlide("- First item\n- Second item") },
-      { label: "+ Callout", fn: () => insertIntoCurrentSlide('::: {.callout-note icon="false"}\n- **Key note:** Click to edit\n:::') },
-      { label: "+ 2 Columns", fn: () => insertIntoCurrentSlide(':::: {.columns}\n::: {.column width="50%"}\n- Left point\n:::\n::: {.column width="50%"}\n- Right point\n:::\n::::') },
-      { label: "+ Image", fn: () => imgInput.click() },
-      { label: "+ Diagram", fn: () => mermaid.insertDefault() },
-      { label: "+ R Chunk", fn: () => insertIntoCurrentSlide("```{r}\n#| echo: false\nplot(cars)\n```") },
-      { label: "Delete Item", danger: true, fn: deleteSelectedBlock },
-      { label: "Delete Slide", danger: true, fn: deleteCurrentSlide },
-      { label: "Slide Bg", fn: () => slideBg.openEditor() },
-      { label: "Notes", fn: () => slideNotes.openEditor() },
-      { label: "Theme", accent: true, fn: () => slideTheme.openEditor() }
-    ];
-
-    dockActions.forEach(({ label, danger, accent, fn }) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = label;
-      if (danger) b.className = "danger";
-      if (accent) b.className = "accent";
-      b.onclick = () => fn();
-      dock.appendChild(b);
+    window.addEventListener("resize", () => {
+      if (blockBarEl?.classList.contains("is-visible")) showBlockBar();
     });
-
-    previewPane.appendChild(dock);
   };
 
   const setActive = (enabled) => {
@@ -1079,12 +1233,12 @@ export function createSlideEditorController({
     ensureSlideShell();
     document.body.classList.toggle("slide-editor-active", active);
     document.getElementById("qps-slide-sidebar")?.classList.toggle("hidden", !active);
-    document.getElementById("qps-slide-dock")?.classList.toggle("hidden", !active);
     if (active) {
       document.getElementById("outline-sidebar")?.classList.add("hidden");
       setTimeout(bindIframeSlideEditors, 150);
     } else {
       flushPendingEdits();
+      hideBlockBar();
       mermaid.hideOverlayBar();
       slideImages.hideGizmo();
     }
@@ -1099,5 +1253,17 @@ export function createSlideEditorController({
     }
   };
 
-  return { setActive, onPreviewIframeLoaded, applyFormatCommand, presentFullScreen, captureSlideRestore, flushPendingEdits };
+  return {
+    setActive,
+    onPreviewIframeLoaded,
+    applyFormatCommand,
+    presentFullScreen,
+    captureSlideRestore,
+    flushPendingEdits,
+    addSlideOfType,
+    deleteSlideAt,
+    deleteCurrentSlide,
+    insertSlideBlock,
+    openSlideAction
+  };
 }

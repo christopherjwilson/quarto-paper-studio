@@ -80,16 +80,16 @@ export function createSlideBg(ctx) {
     document.getElementById("qps-slide-bg-modal")?.remove();
     const overlay = document.createElement("div");
     overlay.id = "qps-slide-bg-modal";
-    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:20065;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:#f4f4f5;";
+    overlay.style.cssText = "position:fixed;inset:0;background:rgba(15, 23, 42, 0.45);z-index:20065;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:var(--text, #1f2328);";
 
     const dialog = document.createElement("div");
-    dialog.style.cssText = "background:#18181f;border:1px solid #3f3f46;border-radius:12px;width:min(520px,94vw);padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:13px;";
+    dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:12px;width:min(520px,94vw);padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:13px;";
     const titleText = onTitleSlide ? "Title Slide Background" : `Slide ${hIdx + 1} Background`;
 
     dialog.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3f3f46;padding-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border, #d0d7de);padding-bottom:10px;">
         <strong>${titleText}</strong>
-        <button id="sbg-close" type="button" style="background:none;border:none;color:#a1a1aa;font-size:18px;cursor:pointer;">&times;</button>
+        <button id="sbg-close" type="button" style="background:none;border:none;color:var(--muted, #59636e);font-size:18px;cursor:pointer;">&times;</button>
       </div>
       <div id="sbg-tabs" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
         <button data-mode="color" type="button">Color</button>
@@ -98,11 +98,11 @@ export function createSlideBg(ctx) {
         <button data-mode="video" type="button">Video</button>
       </div>
       <div id="sbg-body" style="display:flex;flex-direction:column;gap:12px;"></div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;border-top:1px solid #2e2e3a;padding-top:12px;">
-        <button id="sbg-clear" type="button" style="background:#5c2328;color:#fff;border:none;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:12px;">Remove Background</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;border-top:1px solid var(--border, #d0d7de);padding-top:12px;">
+        <button id="sbg-clear" type="button" style="background:var(--danger, #b42318);color:#fff;border:none;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:12px;">Remove Background</button>
         <div style="display:flex;gap:8px;">
-          <button id="sbg-cancel" type="button" style="background:#2e2e38;color:#e4e4e7;border:1px solid #444;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:12px;">Cancel</button>
-          <button id="sbg-save" type="button" style="background:#2563eb;color:#fff;border:none;border-radius:6px;padding:7px 14px;cursor:pointer;font-size:12px;font-weight:600;">Apply to Slide</button>
+          <button id="sbg-cancel" type="button" style="background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:7px 12px;cursor:pointer;font-size:12px;">Cancel</button>
+          <button id="sbg-save" type="button" style="background:var(--accent, #0969da);color:#fff;border:none;border-radius:6px;padding:7px 14px;cursor:pointer;font-size:12px;font-weight:600;">Apply to Slide</button>
         </div>
       </div>
     `;
@@ -135,16 +135,16 @@ export function createSlideBg(ctx) {
         const active = btn.dataset.mode === state.mode;
         btn.style.cssText = [
           "padding:7px 8px", "border-radius:6px", "cursor:pointer", "font-size:12px", "font-weight:600",
-          active ? "background:#2563eb;color:#fff;border:1px solid #3b82f6;" : "background:#22222b;color:#a1a1aa;border:1px solid #3f3f46;"
+          active ? "background:var(--accent, #0969da);color:#fff;border:1px solid var(--accent, #0969da);" : "background:var(--surface, #f6f8fa);color:var(--muted, #59636e);border:1px solid var(--border, #d0d7de);"
         ].join(";");
       });
 
       if (state.mode === "color") {
         bodyEl.innerHTML = `
-          <div id="sbg-swatch" style="height:64px;border-radius:8px;border:1px solid #3f3f46;background:${state.color};"></div>
+          <div id="sbg-swatch" style="height:64px;border-radius:8px;border:1px solid var(--border, #d0d7de);background:${state.color};"></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <input id="sbg-color-pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(state.color) ? state.color : "#1e293b"}" style="width:44px;height:34px;border:none;background:none;cursor:pointer;padding:0;">
-            <input id="sbg-color-text" type="text" value="${state.color}" style="flex:1;background:#111116;color:#fff;border:1px solid #444;border-radius:6px;padding:7px 8px;font-size:12px;">
+            <input id="sbg-color-text" type="text" value="${state.color}" style="flex:1;background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:7px 8px;font-size:12px;">
           </div>
         `;
         const swatch = bodyEl.querySelector("#sbg-swatch");
@@ -156,13 +156,13 @@ export function createSlideBg(ctx) {
         const buildGrad = () => `linear-gradient(${state.gradAngle}deg, ${state.gradC1}, ${state.gradC2})`;
         const currentGrad = state.gradRaw || buildGrad();
         bodyEl.innerHTML = `
-          <div id="sbg-grad-swatch" style="height:64px;border-radius:8px;border:1px solid #3f3f46;background:${currentGrad};"></div>
+          <div id="sbg-grad-swatch" style="height:64px;border-radius:8px;border:1px solid var(--border, #d0d7de);background:${currentGrad};"></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <label style="display:flex;align-items:center;gap:8px;background:#22222b;padding:8px;border-radius:6px;"><span style="flex:1;">Start</span><input id="sbg-g1" type="color" value="${state.gradC1}" style="width:34px;height:26px;border:none;background:none;cursor:pointer;"></label>
-            <label style="display:flex;align-items:center;gap:8px;background:#22222b;padding:8px;border-radius:6px;"><span style="flex:1;">End</span><input id="sbg-g2" type="color" value="${state.gradC2}" style="width:34px;height:26px;border:none;background:none;cursor:pointer;"></label>
+            <label style="display:flex;align-items:center;gap:8px;background:var(--surface, #f6f8fa);padding:8px;border-radius:6px;"><span style="flex:1;">Start</span><input id="sbg-g1" type="color" value="${state.gradC1}" style="width:34px;height:26px;border:none;background:none;cursor:pointer;"></label>
+            <label style="display:flex;align-items:center;gap:8px;background:var(--surface, #f6f8fa);padding:8px;border-radius:6px;"><span style="flex:1;">End</span><input id="sbg-g2" type="color" value="${state.gradC2}" style="width:34px;height:26px;border:none;background:none;cursor:pointer;"></label>
           </div>
           <input id="sbg-angle" type="range" min="0" max="360" step="15" value="${state.gradAngle}" style="width:100%;cursor:pointer;">
-          <input id="sbg-grad-raw" type="text" value="${currentGrad}" style="background:#111116;color:#a5f3fc;border:1px solid #444;border-radius:6px;padding:6px 8px;font-family:monospace;font-size:11px;">
+          <input id="sbg-grad-raw" type="text" value="${currentGrad}" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 8px;font-family:monospace;font-size:11px;">
         `;
         const swatch = bodyEl.querySelector("#sbg-grad-swatch");
         const g1 = bodyEl.querySelector("#sbg-g1");
@@ -184,14 +184,14 @@ export function createSlideBg(ctx) {
       } else if (state.mode === "image") {
         bodyEl.innerHTML = `
           <div style="display:flex;gap:6px;">
-            <input id="sbg-url" type="text" value="${state.imgUrl}" placeholder="assets/bg.jpg or https://..." style="flex:1;background:#111116;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 8px;font-size:12px;">
-            <button id="sbg-upload-btn" type="button" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;">Upload...</button>
+            <input id="sbg-url" type="text" value="${state.imgUrl}" placeholder="assets/bg.jpg or https://..." style="flex:1;background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 8px;font-size:12px;">
+            <button id="sbg-upload-btn" type="button" style="background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;">Upload...</button>
             <input id="sbg-file" type="file" accept="image/*" style="display:none;">
           </div>
           <label style="display:flex;align-items:center;gap:8px;">Opacity:
             <input id="sbg-op" type="range" min="0.05" max="1" step="0.05" value="${state.opacity}" style="flex:1;cursor:pointer;">
           </label>
-          <select id="sbg-size" style="background:#111116;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 8px;font-size:12px;">
+          <select id="sbg-size" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 8px;font-size:12px;">
             <option value="cover" ${state.size === "cover" ? "selected" : ""}>Cover (Fill Slide)</option>
             <option value="contain" ${state.size === "contain" ? "selected" : ""}>Contain (Fit Full Image)</option>
             <option value="auto" ${state.size === "auto" ? "selected" : ""}>Auto</option>
@@ -207,8 +207,8 @@ export function createSlideBg(ctx) {
       } else if (state.mode === "video") {
         bodyEl.innerHTML = `
           <div style="display:flex;gap:6px;">
-            <input id="sbg-vid-url" type="text" value="${state.vidUrl}" placeholder="assets/bg.mp4 or https://..." style="flex:1;background:#111116;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 8px;font-size:12px;">
-            <button id="sbg-vid-upload" type="button" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;">Upload...</button>
+            <input id="sbg-vid-url" type="text" value="${state.vidUrl}" placeholder="assets/bg.mp4 or https://..." style="flex:1;background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 8px;font-size:12px;">
+            <button id="sbg-vid-upload" type="button" style="background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;">Upload...</button>
             <input id="sbg-vid-file" type="file" accept="video/mp4,video/webm,video/*" style="display:none;">
           </div>
           <div style="display:flex;gap:16px;">

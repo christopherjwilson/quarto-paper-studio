@@ -133,13 +133,13 @@ export function createSlideMermaid(ctx) {
     if (bar) return bar;
     bar = document.createElement("div");
     bar.id = "qps-mermaid-overlay-bar";
-    bar.style.cssText = "position:fixed;z-index:10020;display:none;gap:6px;background:#18181f;border:2px solid #2563eb;border-radius:8px;padding:4px 8px;box-shadow:0 6px 20px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;font-size:12px;align-items:center;";
+    bar.className = "qps-mermaid-overlay-bar";
     bar.innerHTML = `
-      <button type="button" id="qps-mermaid-zoom-out" title="Shrink (-20%)" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:700;">−</button>
-      <button type="button" id="qps-mermaid-zoom-in" title="Enlarge (+20%)" style="background:#2e2e38;color:#fff;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:700;">+</button>
-      <button type="button" id="qps-mermaid-vp" title="Cycle Viewport Bounds (Auto / 520px / 420px / 340px)" style="background:#2e2e38;color:#93c5fd;border:1px solid #444;border-radius:5px;padding:4px 8px;cursor:pointer;font-weight:600;">Viewport</button>
-      <button type="button" id="qps-mermaid-edit" style="background:#2563eb;color:#fff;border:none;border-radius:5px;padding:4px 10px;cursor:pointer;font-weight:600;">Edit Diagram</button>
-      <button type="button" id="qps-mermaid-del" style="background:#dc2626;color:#fff;border:none;border-radius:5px;padding:4px 10px;cursor:pointer;font-weight:600;">Delete</button>
+      <button type="button" id="qps-mermaid-zoom-out" class="qps-overlay-btn" title="Shrink (-20%)">−</button>
+      <button type="button" id="qps-mermaid-zoom-in" class="qps-overlay-btn" title="Enlarge (+20%)">+</button>
+      <button type="button" id="qps-mermaid-vp" class="qps-overlay-btn qps-overlay-btn-accent" title="Cycle Viewport Bounds (Auto / 520px / 420px / 340px)">Viewport</button>
+      <button type="button" id="qps-mermaid-edit" class="qps-overlay-btn qps-overlay-btn-primary">Edit Diagram</button>
+      <button type="button" id="qps-mermaid-del" class="qps-overlay-btn qps-overlay-btn-danger">Delete</button>
     `;
     document.body.appendChild(bar);
     return bar;

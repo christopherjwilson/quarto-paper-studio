@@ -133,7 +133,7 @@ export function createSlideImageController(ctx) {
     gizmoEl.id = "qps-native-img-gizmo";
     Object.assign(gizmoEl.style, {
       position: "fixed",
-      border: "2px solid #2563eb",
+      border: "2px solid var(--accent, #0969da)",
       boxSizing: "border-box",
       cursor: "move",
       zIndex: "9999",
@@ -144,18 +144,48 @@ export function createSlideImageController(ctx) {
     const badge = doc.createElement("div");
     Object.assign(badge.style, {
       position: "absolute",
-      top: "-22px",
+      top: "-24px",
       left: "0",
-      background: "#2563eb",
-      color: "#fff",
+      background: "var(--accent, #0969da)",
+      color: "var(--on-accent, #ffffff)",
       fontSize: "11px",
       fontFamily: "system-ui, sans-serif",
-      padding: "1px 6px",
+      padding: "2px 6px",
       borderRadius: "4px",
       whiteSpace: "nowrap",
-      pointerEvents: "none"
+      display: "flex",
+      alignItems: "center",
+      gap: "8px"
     });
-    badge.textContent = "Drag to move · Corner to resize";
+    const badgeText = doc.createElement("span");
+    badgeText.textContent = "Drag to move · Corner to resize";
+    const badgeDelete = doc.createElement("button");
+    badgeDelete.type = "button";
+    badgeDelete.textContent = "Delete";
+    Object.assign(badgeDelete.style, {
+      background: "var(--danger, #b42318)",
+      color: "#fff",
+      border: "none",
+      borderRadius: "4px",
+      padding: "1px 7px",
+      fontSize: "11px",
+      fontWeight: "600",
+      cursor: "pointer",
+      fontFamily: "system-ui, sans-serif"
+    });
+    badgeDelete.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    badgeDelete.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const confirmed = typeof ctx.appConfirm === "function"
+        ? await ctx.appConfirm({ title: "Delete Image", message: "Remove this image from the slide?", confirmLabel: "Delete", danger: true })
+        : true;
+      if (confirmed) await deleteImageAt(activeSlideIdx, activeImgIdx);
+    });
+    badge.append(badgeText, badgeDelete);
 
     const handle = doc.createElement("div");
     Object.assign(handle.style, {
@@ -164,7 +194,7 @@ export function createSlideImageController(ctx) {
       bottom: "-6px",
       width: "12px",
       height: "12px",
-      background: "#2563eb",
+      background: "var(--accent, #0969da)",
       border: "2px solid #ffffff",
       borderRadius: "2px",
       cursor: "nwse-resize",
@@ -191,7 +221,7 @@ export function createSlideImageController(ctx) {
         curTop = Math.round(start.top + (ev.clientY - startY) / start.scale);
         img.style.left = `${curLeft}px`;
         img.style.top = `${curTop}px`;
-        badge.textContent = `left: ${curLeft}px · top: ${curTop}px · width: ${start.width}px`;
+        badgeText.textContent = `left: ${curLeft}px · top: ${curTop}px · width: ${start.width}px`;
         syncGizmoPosition(doc);
       };
 
@@ -216,7 +246,7 @@ export function createSlideImageController(ctx) {
       const onMove = (ev) => {
         curWidth = Math.max(40, Math.round(start.width + (ev.clientX - startX) / start.scale));
         img.style.width = `${curWidth}px`;
-        badge.textContent = `width: ${curWidth}px (top: ${start.top}px, left: ${start.left}px)`;
+        badgeText.textContent = `width: ${curWidth}px (top: ${start.top}px, left: ${start.left}px)`;
         syncGizmoPosition(doc);
       };
 
