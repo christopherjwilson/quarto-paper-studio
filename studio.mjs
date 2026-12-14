@@ -60,6 +60,20 @@ format:
   return getActiveDoc();
 }
 
+async function closeDocument({ closeFolder = false } = {}) {
+  const closedPath = activeQmdPath;
+  activeQmdPath = null;
+  if (closeFolder) {
+    activeProjectDir = null;
+  }
+  console.log(
+    `[studio] Active document closed: ${closedPath || "(none)"}` +
+      (closeFolder ? " (workspace folder also closed)" : " (workspace folder retained)")
+  );
+
+  return getActiveDoc();
+}
+
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
@@ -74,6 +88,7 @@ const appServer = createAppServer({ appDir: WEB_APP_DIR, getActiveDoc });
 const apiServer = createApiServer({
   getActiveDoc,
   switchDocument,
+  closeDocument,
   templatesDir: TEMPLATES_DIR,
   state,
   onShutdown: shutdown

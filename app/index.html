@@ -19,6 +19,8 @@
             <button type="button" data-file-action="new-blank">New Blank Document...</button>
             <button type="button" id="btn-new-from-template">New from Template...</button>
             <button type="button" id="btn-save-as" class="menu-item"><span>Save As...</span><kbd>Ctrl+Shift+S</kbd></button>
+            <button type="button" id="btn-close-doc" class="menu-item"><span>Close Document</span></button>
+            <button type="button" id="btn-close-workspace" class="menu-item"><span>Close Workspace Folder</span></button>
             <div class="dropdown-divider"></div>
             <button type="button" id="btn-stop" class="menu-danger">Stop Server</button>
           </div>
@@ -120,6 +122,19 @@
         <ul id="files-list"></ul>
       </div>
     </aside>
+
+    <div id="workspace-empty-screen">
+      <div class="welcome-card workspace-empty-card">
+        <h2>No Document Open</h2>
+        <p>Workspace folder <strong id="workspace-empty-folder"></strong> is still open. Choose a document from the workspace files list, or open or create another file.</p>
+        <div class="welcome-actions workspace-empty-actions">
+          <button type="button" id="workspace-empty-open-workspace" class="primary">Open Document from Workspace</button>
+          <button type="button" id="workspace-empty-open">Open Existing File...</button>
+          <button type="button" id="workspace-empty-blank">Create Blank Document...</button>
+        </div>
+        <button type="button" id="workspace-empty-close-folder" class="workspace-empty-close-folder">Close Workspace Folder</button>
+      </div>
+    </div>
 
     <main id="editor-pane">
       <div id="editor-host"></div>

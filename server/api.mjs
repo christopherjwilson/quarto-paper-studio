@@ -346,7 +346,7 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
   };
 }
 
-export function createApiServer({ getActiveDoc, switchDocument, templatesDir, state, onShutdown }) {
+export function createApiServer({ getActiveDoc, switchDocument, closeDocument, templatesDir, state, onShutdown }) {
   async function runZenity(args) {
     try {
       const { stdout } = await execFileAsync("zenity", args);
@@ -375,9 +375,9 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
 
       if (req.method === "GET" && reqUrl.pathname === "/qmd") {
         const { qmdPath, projectDir } = getActiveDoc();
-        if (!qmdPath) { sendJson(res, 200, { open: false, path: null, content: "" }, origin); return; }
+        if (!qmdPath) { sendJson(res, 200, { open: false, path: null, content: "", projectDir: projectDir || null }, origin); return; }
         const content = await fs.readFile(qmdPath, "utf8");
-        sendJson(res, 200, { path: qmdPath, content }, origin);
+        sendJson(res, 200, { path: qmdPath, content, projectDir: projectDir || null }, origin);
         return;
       }
 
@@ -386,6 +386,10 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         const body = await readJsonBody(req);
         if (typeof body.content !== "string") {
           sendJson(res, 400, { error: "Missing string 'content'" }, origin);
+          return;
+        }
+        if (!qmdPath) {
+          sendJson(res, 400, { error: "No active document open" }, origin);
           return;
         }
         if (body.noReload) {
@@ -425,8 +429,12 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
           sendJson(res, 400, { error: "Missing 'dataBase64'" }, origin);
           return;
         }
+        if (!qmdPath || !projectDir) {
+          sendJson(res, 400, { error: "No active document open" }, origin);
+          return;
+        }
         const safeName = sanitizeFilename(body.filename);
-        const assetsDir = path.resolve(path.dirname(qmdPath), "assets");
+        const assetsDir = path.resolve(projectDir, "assets");
         await fs.mkdir(assetsDir, { recursive: true });
 
         const targetFile = path.join(assetsDir, safeName);
@@ -447,6 +455,10 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
 
       if (req.method === "POST" && reqUrl.pathname === "/zotero/sync") {
         const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath || !projectDir) {
+          sendJson(res, 400, { error: "No active document open" }, origin);
+          return;
+        }
         const body = await readJsonBody(req);
         const keys = Array.isArray(body.citekeys) ? body.citekeys : body.citekey ? [body.citekey] : [];
         const result = await syncCitekeysToBib(keys, { qmdPath, projectDir });
@@ -456,6 +468,10 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
 
       if (req.method === "GET" && reqUrl.pathname === "/zotero/cayw") {
         const { qmdPath, projectDir } = getActiveDoc();
+        if (!qmdPath || !projectDir) {
+          sendJson(res, 400, { error: "No active document open" }, origin);
+          return;
+        }
         const result = await triggerZoteroCayw({ qmdPath, projectDir });
         sendJson(res, 200, result, origin);
         return;
@@ -716,11 +732,35 @@ export function createApiServer({ getActiveDoc, switchDocument, templatesDir, st
         const body = await readJsonBody(req);
         const target = resolveWithinDir(projectDir, body.relPath);
         if (qmdPath && path.resolve(qmdPath) === target) {
-          sendJson(res, 400, { error: "Switch to another file before deleting the active document" }, origin);
+          sendJson(res, 400, { error: "Close or switch to another file before deleting the active document" }, origin);
           return;
         }
         await fs.unlink(target);
         sendJson(res, 200, { ok: true, deletedPath: target }, origin);
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/file/close") {
+        const { qmdPath, projectDir } = getActiveDoc();
+        const body = await readJsonBody(req).catch(() => ({}));
+        const closeFolder = Boolean(body.closeFolder);
+        if (renderInFlight) {
+          sendJson(res, 409, { error: "A render is already in progress" }, origin);
+          return;
+        }
+        if (typeof closeDocument !== "function") {
+          sendJson(res, 500, { error: "Close document is not available" }, origin);
+          return;
+        }
+        const doc = await closeDocument({ closeFolder });
+        sendJson(res, 200, {
+          ok: true,
+          open: false,
+          hasProject: Boolean(doc.projectDir),
+          projectDir: doc.projectDir || null,
+          closedPath: qmdPath || null,
+          closedFolder: closeFolder ? projectDir || null : null
+        }, origin);
         return;
       }
 

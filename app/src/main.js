@@ -9,7 +9,7 @@ import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createMetadataModal } from "./metadata-modal.js";
 import { createAppearanceModal } from "./appearance-modal.js";
-import { appPrompt, appConfirm, appAlert , appTemplatePicker } from "./dialogs.js";
+import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice } from "./dialogs.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
@@ -100,7 +100,7 @@ async function refreshBibEntries() {
 }
 
 async function uploadAndInsertImage(file) {
-  if (!view || !file) return;
+  if (!view || !file || !hasOpenDoc) return;
   statusEl.textContent = "Uploading figure...";
 
   try {
@@ -138,7 +138,7 @@ async function uploadAndInsertImage(file) {
 }
 
 async function saveDocument(opts) {
-  if (!view) return false;
+  if (!view || !hasOpenDoc) return false;
   const skipAutoRender = Boolean(opts && opts.skipAutoRender === true);
   const content = view.state.doc.toString();
   statusEl.textContent = "Saving...";
@@ -217,7 +217,7 @@ async function syncZoteroKey(citekey) {
 }
 
 async function insertZoteroCayw() {
-  if (!view) return;
+  if (!view || !hasOpenDoc) return;
   statusEl.textContent = "Waiting for Zotero picker...";
   try {
     const res = await fetch(`${API_BASE}/zotero/cayw`, { cache: "no-store" });
@@ -248,7 +248,7 @@ async function insertZoteroCayw() {
 }
 
 async function openDiagramDesignerForEditor(targetPos = null) {
-  if (!view) return;
+  if (!view || !hasOpenDoc) return;
   const docText = view.state.doc.toString();
   const lookupPos = typeof targetPos === "number" ? targetPos : view.state.selection.main.head;
   const existing = findMermaidBlockAtPos(docText, lookupPos);
@@ -311,14 +311,97 @@ const fileMenuTemplates = document.getElementById("file-menu-templates");
 const welcomeTemplateSelect = document.getElementById("welcome-template-select");
 
 let hasOpenDoc = false;
+let workspaceDir = null;
+
+const workspaceEmptyFolderEl = document.getElementById("workspace-empty-folder");
+
+function hasWorkspace() {
+  return Boolean(workspaceDir);
+}
+
+// Seam for future tabs: today there is exactly one open document, so closing
+// it is always closing the last one. Tabs will replace this with a count.
+function isLastOpenDocument() {
+  return hasOpenDoc;
+}
+
+function deriveWorkspaceDir(docPath) {
+  if (!docPath) return null;
+  const cleaned = String(docPath).replace(/\/+$/, "");
+  const idx = cleaned.lastIndexOf("/");
+  if (idx > 0) return cleaned.slice(0, idx);
+  return idx === 0 ? "/" : null;
+}
+
+function folderLabel(dir) {
+  const parts = String(dir || "").split("/").filter(Boolean);
+  return parts[parts.length - 1] || String(dir || "");
+}
+
+function enterNoDocumentState(nextWorkspaceDir = null) {
+  docLoadSeq++;
+  hasOpenDoc = false;
+  workspaceDir = nextWorkspaceDir || null;
+  savedContent = "";
+  bibEntries = [];
+
+  if (view) {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "" },
+      selection: { anchor: 0 }
+    });
+  }
+
+  const retained = Boolean(workspaceDir);
+  document.body.classList.add("no-doc");
+  document.body.classList.toggle("workspace-retained", retained);
+
+  if (retained) {
+    welcomeScreen.classList.add("hidden");
+    if (workspaceEmptyFolderEl) {
+      workspaceEmptyFolderEl.textContent = folderLabel(workspaceDir);
+      workspaceEmptyFolderEl.title = workspaceDir;
+    }
+    titleEl.textContent = folderLabel(workspaceDir);
+    titleEl.title = workspaceDir;
+    statusEl.textContent = "No file open";
+  } else {
+    welcomeScreen.classList.remove("hidden");
+    titleEl.textContent = "Quarto Paper Studio";
+    titleEl.title = "";
+    statusEl.textContent = "No file open";
+  }
+
+  saveBtn.disabled = true;
+  previewState = {
+    hasDoc: false,
+    htmlExists: false,
+    previewUrl: null,
+    isOutdated: false,
+    isRendering: false,
+    lastError: null
+  };
+  loadedPreviewUrl = null;
+  if (previewFrame) previewFrame.src = "about:blank";
+
+  setMode(1);
+  outline.render();
+  if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
+  refreshBibEntries();
+  if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
+  if (retained && typeof window.__qpsOpenFilesSidebar === "function") window.__qpsOpenFilesSidebar();
+}
 
 let docLoadSeq = 0;
 
 async function loadDocumentIntoEditor({ path: docPath, content }) {
   const seq = ++docLoadSeq;
   hasOpenDoc = true;
+  workspaceDir = deriveWorkspaceDir(docPath) || workspaceDir;
+  document.body.classList.remove("no-doc", "workspace-retained");
   savedContent = content || "";
   titleEl.textContent = (docPath || "").split("/").pop() || "Quarto Paper Studio";
+  titleEl.title = docPath || "";
   welcomeScreen.classList.add("hidden");
 
   syncRevealJsModeAvailability(savedContent);
@@ -346,12 +429,72 @@ async function confirmDiscardIfDirty() {
   if (hasOpenDoc && view && view.state.doc.toString() !== savedContent) {
     return await appConfirm({
       title: "Unsaved Changes",
-      message: "You have unsaved changes. Discard them and switch files?",
+      message: "You have unsaved changes. Discard them and continue?",
       confirmLabel: "Discard Changes",
       danger: true
     });
   }
   return true;
+}
+
+async function closeActiveDocument() {
+  fileMenu.classList.add("hidden");
+  if (!hasOpenDoc) return;
+  if (!(await confirmDiscardIfDirty())) return;
+
+  let closeFolder = false;
+  if (isLastOpenDocument() && workspaceDir) {
+    const choice = await appCloseChoice({
+      title: "Close Document",
+      message: `Close ${(titleEl.textContent || "this document").trim()}? Also close the workspace folder ${folderLabel(workspaceDir)}?`,
+      fileLabel: "Close Document",
+      folderLabel: "Close Document & Folder"
+    });
+    if (!choice) return;
+    closeFolder = choice === "folder";
+  }
+
+  try {
+    statusEl.textContent = "Closing document...";
+    const res = await fetch(`${API_BASE}/file/close`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ closeFolder })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    enterNoDocumentState(closeFolder ? null : data.projectDir || workspaceDir);
+  } catch (err) {
+    statusEl.textContent = hasOpenDoc ? "Ready" : "No file open";
+    await appAlert({ title: "Close Document Failed", message: `Could not close document:\n${err.message}` });
+  }
+}
+
+async function closeWorkspaceFolder() {
+  fileMenu.classList.add("hidden");
+  if (!workspaceDir || hasOpenDoc) return;
+  const ok = await appConfirm({
+    title: "Close Workspace Folder",
+    message: `Close the workspace folder ${folderLabel(workspaceDir)}? No document is open; this returns to the blank start screen.`,
+    confirmLabel: "Close Workspace Folder",
+    danger: true
+  });
+  if (!ok) return;
+
+  try {
+    statusEl.textContent = "Closing workspace...";
+    const res = await fetch(`${API_BASE}/file/close`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ closeFolder: true })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    enterNoDocumentState(null);
+  } catch (err) {
+    statusEl.textContent = "No file open";
+    await appAlert({ title: "Close Workspace Folder Failed", message: `Could not close workspace folder:\n${err.message}` });
+  }
 }
 
 async function handleFileAction(endpoint, payload = {}) {
@@ -443,7 +586,13 @@ fileMenuBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   const isHidden = fileMenu.classList.contains("hidden");
   closeAllMenus();
-  if (isHidden) fileMenu.classList.remove("hidden");
+  if (isHidden) {
+    const closeDocBtn = document.getElementById("btn-close-doc");
+    const closeWorkspaceBtn = document.getElementById("btn-close-workspace");
+    if (closeDocBtn) closeDocBtn.disabled = !hasOpenDoc;
+    if (closeWorkspaceBtn) closeWorkspaceBtn.disabled = !hasWorkspace() || hasOpenDoc;
+    fileMenu.classList.remove("hidden");
+  }
 });
 
 if (viewMenuBtn && viewMenu) {
@@ -457,6 +606,14 @@ if (viewMenuBtn && viewMenu) {
 
 document.addEventListener("click", closeAllMenus);
 
+document.getElementById("btn-close-doc")?.addEventListener("click", closeActiveDocument);
+document.getElementById("btn-close-workspace")?.addEventListener("click", closeWorkspaceFolder);
+document.getElementById("workspace-empty-open-workspace")?.addEventListener("click", () => {
+  if (typeof window.__qpsOpenFilesSidebar === "function") window.__qpsOpenFilesSidebar();
+});
+document.getElementById("workspace-empty-open")?.addEventListener("click", () => handleFileAction("/file/open"));
+document.getElementById("workspace-empty-blank")?.addEventListener("click", () => handleFileAction("/file/new-blank"));
+document.getElementById("workspace-empty-close-folder")?.addEventListener("click", closeWorkspaceFolder);
 fileMenu.querySelector("[data-file-action=open]").addEventListener("click", () => handleFileAction("/file/open"));
 fileMenu.querySelector("[data-file-action=new-blank]").addEventListener("click", () => handleFileAction("/file/new-blank"));
 document.getElementById("welcome-open").addEventListener("click", () => handleFileAction("/file/open"));
@@ -548,10 +705,7 @@ async function init() {
     });
 
     if (data.open === false || !data.path) {
-      hasOpenDoc = false;
-      welcomeScreen.classList.remove("hidden");
-      titleEl.textContent = "Quarto Paper Studio";
-      statusEl.textContent = "No file open";
+      enterNoDocumentState(data.projectDir || null);
     } else {
       await loadDocumentIntoEditor(data);
     }
@@ -1813,6 +1967,7 @@ if (saveBtn) {
     try {
       const res = await fetch(`${API_BASE}/files`, { cache: "no-store" });
       const data = await res.json();
+      workspaceDir = data.hasProject ? data.projectDir || workspaceDir : null;
       filesListEl.innerHTML = "";
 
       if (!data.hasProject) {
@@ -1947,6 +2102,7 @@ if (saveBtn) {
   }
 
   window.__qpsRefreshFiles = refreshFilesList;
+  window.__qpsOpenFilesSidebar = () => openSidebarToTab("files");
 
   async function createNewWorkspaceFile() {
     if (!(await confirmDiscardIfDirty())) return;
@@ -1996,7 +2152,7 @@ if (saveBtn) {
 
   async function saveDocumentAs() {
     closeAllMenus();
-    if (!view) return;
+    if (!view || !hasOpenDoc) return;
     const currentName = (titleEl?.textContent || "untitled.qmd").trim() || "untitled.qmd";
     const suggested = currentName.endsWith(".qmd") ? currentName : "untitled.qmd";
     const chosen = await appPrompt({
@@ -2041,6 +2197,8 @@ if (saveBtn) {
       }
 
       hasOpenDoc = true;
+      workspaceDir = data.projectDir || deriveWorkspaceDir(data.path) || workspaceDir;
+      document.body.classList.remove("no-doc", "workspace-retained");
       savedContent = content;
       const newBaseName = (data.path || chosen).split("/").pop() || chosen;
       titleEl.textContent = newBaseName;

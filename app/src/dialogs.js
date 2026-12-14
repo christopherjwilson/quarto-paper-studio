@@ -158,6 +158,56 @@ export function appConfirm({
   });
 }
 
+export function appCloseChoice({
+  title = "Close Document",
+  message = "",
+  fileLabel = "Close Document",
+  folderLabel = "Close Document & Folder",
+  cancelLabel = "Cancel"
+} = {}) {
+  return new Promise((resolve) => {
+    const { dialog, card } = createBaseDialog({ title, message });
+
+    const footer = document.createElement("div");
+    footer.className = "qps-dialog-footer";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "qps-dialog-btn";
+    cancelBtn.textContent = cancelLabel;
+    cancelBtn.addEventListener("click", () => dialog.close("__cancel__"));
+
+    const fileBtn = document.createElement("button");
+    fileBtn.type = "button";
+    fileBtn.className = "qps-dialog-btn primary";
+    fileBtn.textContent = fileLabel;
+    fileBtn.addEventListener("click", () => dialog.close("__file__"));
+
+    const folderBtn = document.createElement("button");
+    folderBtn.type = "button";
+    folderBtn.className = "qps-dialog-btn danger";
+    folderBtn.textContent = folderLabel;
+    folderBtn.addEventListener("click", () => dialog.close("__folder__"));
+
+    footer.appendChild(cancelBtn);
+    footer.appendChild(fileBtn);
+    footer.appendChild(folderBtn);
+    card.appendChild(footer);
+
+    dialog.addEventListener("close", () => {
+      const choice =
+        dialog.returnValue === "__file__" ? "file" :
+        dialog.returnValue === "__folder__" ? "folder" : null;
+      dialog.remove();
+      resolve(choice);
+    });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    fileBtn.focus();
+  });
+}
+
 export function appAlert({
   title = "Notice",
   message = "",

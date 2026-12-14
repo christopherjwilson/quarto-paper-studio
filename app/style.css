@@ -678,6 +678,15 @@ body.mode-edit .cm-content {
   background: var(--hover-bg, #eaeef2) !important;
 }
 
+.dropdown-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dropdown-menu button:disabled:hover {
+  background: transparent !important;
+}
+
 .dropdown-divider {
   height: 1px;
   background: var(--border);
@@ -773,6 +782,55 @@ body.mode-edit .cm-content {
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
+}
+
+/* No-document states: welcome (no folder) and workspace-empty (folder retained) */
+#workspace-empty-screen {
+  display: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--text);
+  padding: 24px;
+}
+
+body.no-doc #editor-pane,
+body.no-doc #preview-pane {
+  display: none;
+}
+
+body.no-doc.workspace-retained #workspace-empty-screen {
+  display: flex;
+}
+
+body.no-doc .mode-segmented {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.workspace-empty-card h2 {
+  margin: 0 0 8px 0;
+  font-size: 20px;
+}
+
+.workspace-empty-actions {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.workspace-empty-close-folder {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--danger, #cf222e);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.workspace-empty-close-folder:hover {
+  text-decoration: underline;
 }
 
 /* Stopped Server Full-Screen Overlay */
