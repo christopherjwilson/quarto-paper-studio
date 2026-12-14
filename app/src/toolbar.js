@@ -285,9 +285,21 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
   // ----- Positioning / visibility -----
   let scrollerWired = false;
 
+  // User-selectable dock position for the collapsed-cursor bar
+  // (View ▸ Toolbar Position): "bottom" (default) | "top" | "cursor".
+  // A real text selection always floats the bar above the selection.
+  function getDockPosition() {
+    try {
+      const pos = localStorage.getItem("qps.floatToolbarPos");
+      return pos === "top" || pos === "cursor" ? pos : "bottom";
+    } catch {
+      return "bottom";
+    }
+  }
+
   function hide() {
     container.classList.add("hidden");
-    container.classList.remove("is-docked", "is-slide-dock");
+    container.classList.remove("is-docked", "is-docked-top", "is-slide-dock");
     insertMenu?.classList.add("hidden");
   }
 
@@ -298,7 +310,7 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     if (slideMode) {
       container.classList.remove("hidden");
       container.classList.add("is-slide-dock");
-      container.classList.remove("is-docked");
+      container.classList.remove("is-docked", "is-docked-top");
       container.style.left = "";
       container.style.top = "";
       insertMenu?.classList.add("hidden");
@@ -335,15 +347,20 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     }
 
     // Measure with the bar visible but not yet placed.
-    container.classList.remove("hidden", "is-slide-dock", "is-docked");
+    container.classList.remove("hidden", "is-slide-dock", "is-docked", "is-docked-top");
     if (!hasSelection) {
-      // Collapsed cursor: dock the full bar at the bottom centre of the
-      // viewport (CSS) — always discoverable while writing, never covering
-      // the cursor line. A real selection floats the bar above the text.
-      container.classList.add("is-docked");
-      container.style.left = "";
-      container.style.top = "";
-      return;
+      const dockPos = getDockPosition();
+      if (dockPos === "bottom" || dockPos === "top") {
+        // Collapsed cursor: dock the full bar top/bottom-centre (CSS) —
+        // always discoverable while writing, never covering the cursor
+        // line. A real selection floats the bar above the text instead.
+        container.classList.add(dockPos === "top" ? "is-docked-top" : "is-docked");
+        container.style.left = "";
+        container.style.top = "";
+        return;
+      }
+      // "cursor": fall through to the coordinate positioning below, anchored
+      // at the (collapsed) cursor just like a selection anchor.
     }
     const coords = view.coordsAtPos(Math.min(sel.from, view.state.doc.length));
     if (!coords) {

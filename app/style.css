@@ -3710,6 +3710,25 @@ body.mode-slides #preview-pane {
   font-size: 12.5px;
 }
 
+/* Top-docked variant (View ▸ Toolbar Position ▸ Top): same bar, under the
+   header instead of at the bottom — for screens where the bottom is hard
+   to reach. The Insert menu opens downward from here (the default). */
+#floating-toolbar.is-docked-top {
+  left: 50%;
+  top: calc(var(--header-h, 74px) + 10px);
+  transform: translateX(-50%);
+  box-shadow: 0 12px 34px rgba(31, 35, 40, 0.22), 0 2px 8px rgba(31, 35, 40, 0.12);
+}
+
+#floating-toolbar.is-docked-top button {
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+
+body.zen-mode #floating-toolbar.is-docked-top {
+  top: 12px;
+}
+
 /* ==========================================================================
    UI v4 — File/View/Advanced menus (left), icon columns, zoom submenus
    ========================================================================== */

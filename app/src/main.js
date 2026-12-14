@@ -1496,6 +1496,7 @@ async function refreshGitStatusDot() {
   const tabPath = tab ? tab.path : null;
   if (!tabPath) {
     dot.className = "git-status-dot is-none";
+    dot.title = "";
     stopGitStatusDotTimer();
     return;
   }
@@ -1504,15 +1505,22 @@ async function refreshGitStatusDot() {
     const st = await stRes.json();
     if (!st.isRepo) {
       dot.className = "git-status-dot is-none";
+      dot.title = "No Git repository for this document";
       return;
     }
-    // Check working tree for uncommitted changes
+    // Document-scoped: the dot mirrors the active .qmd only (the Git panel
+    // commits this document), ignoring sibling files in the project folder.
     const diffRes = await fetch(`${API_BASE}/git/diff?path=${encodeURIComponent(tabPath)}`, { cache: "no-store" });
     const diff = await diffRes.json();
-    const hasChanges = Boolean(diff.changedFiles && diff.changedFiles.length > 0);
+    const changedFiles = Array.isArray(diff.changedFiles) ? diff.changedFiles : [];
+    const hasChanges = changedFiles.some((f) => f.isCurrent);
     dot.className = "git-status-dot " + (hasChanges ? "is-dirty" : "is-clean");
+    dot.title = hasChanges
+      ? "This document has uncommitted changes"
+      : "This document has no uncommitted changes";
   } catch {
     dot.className = "git-status-dot is-none";
+    dot.title = "";
   }
 }
 function startGitStatusDotTimer() {
@@ -2749,6 +2757,33 @@ if (saveBtn) {
     closeAllMenus();
   });
   document.getElementById("btn-view-menu")?.addEventListener("click", syncZoomLabel);
+
+  // Floating toolbar dock position (collapsed cursor): bottom | top | cursor.
+  // Persisted; toolbar.js reads the same key. Selections always float at
+  // the selection regardless of this preference.
+  const FLOAT_POS_KEY = "qps.floatToolbarPos";
+  const FLOAT_POS_LABELS = { bottom: "Bottom", top: "Top", cursor: "At Cursor" };
+  function syncFloatPosUi() {
+    const pos = localStorage.getItem(FLOAT_POS_KEY) || "bottom";
+    const valEl = document.getElementById("float-pos-val");
+    if (valEl) valEl.textContent = FLOAT_POS_LABELS[pos] || "Bottom";
+    for (const p of ["bottom", "top", "cursor"]) {
+      const check = document.getElementById(`float-pos-check-${p}`);
+      if (check) check.textContent = p === pos ? "✓" : "";
+    }
+  }
+  function setFloatPos(pos) {
+    localStorage.setItem(FLOAT_POS_KEY, pos);
+    syncFloatPosUi();
+    if (typeof window.__qpsSyncFloatingToolbar === "function") window.__qpsSyncFloatingToolbar();
+  }
+  for (const p of ["bottom", "top", "cursor"]) {
+    document.getElementById(`btn-float-pos-${p}`)?.addEventListener("click", () => {
+      setFloatPos(p);
+      closeAllMenus();
+    });
+  }
+  syncFloatPosUi();
 
   window.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return;
