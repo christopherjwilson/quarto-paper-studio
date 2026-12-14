@@ -232,15 +232,135 @@ html, body {
 
 #outline-sidebar {
   width: var(--sidebar-w);
-  flex-shrink: 0;
+  min-width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  position: relative;
+  z-index: 550;
+  overflow: hidden;
 }
 
 #outline-sidebar.hidden {
   display: none;
+}
+
+/* Right sidebar - Outline + Metadata */
+#right-sidebar {
+  width: var(--sidebar-w);
+  min-width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 550;
+  overflow: hidden;
+}
+
+#right-sidebar.hidden {
+  display: none;
+}
+
+#right-outline-pane,
+#right-metadata-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#right-outline-pane.hidden,
+#right-metadata-pane.hidden {
+  display: none !important;
+}
+
+#right-metadata-pane {
+  padding: 0;
+}
+
+#right-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* Metadata panel form (right sidebar) */
+.meta-panel-form {
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.meta-panel-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.meta-panel-form input[type="text"],
+.meta-panel-form textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.meta-panel-form .checkbox-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.meta-panel-form .meta-panel-cancel,
+.meta-panel-form .meta-panel-save {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.meta-panel-form .meta-panel-save.primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.meta-panel-form .meta-panel-cancel:hover,
+.meta-panel-form .meta-panel-save:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+.sidebar-close-btn {
+  width: 28px;
+  border: none;
+  border-left: 1px solid var(--border, #d0d7de);
+  background: transparent;
+  color: var(--muted, #59636e);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-close-btn:hover {
+  background: var(--hover-bg, #eaeef2);
+  color: var(--text, #1f2328);
 }
 
 .sidebar-header {
@@ -253,7 +373,8 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 
-#outline-list {
+#outline-list,
+#right-outline-list {
   list-style: none;
   margin: 0;
   padding: 6px 0;
@@ -262,7 +383,7 @@ html, body {
 }
 
 #editor-pane {
-  flex: 1 1 50%;
+  flex: 1 1 0;
   min-width: 0;
   height: 100%;
   overflow: hidden;
@@ -278,10 +399,11 @@ html, body {
 }
 
 #preview-pane {
-  flex: 1 1 50%;
+  flex: 1 1 0;
   min-width: 0;
   height: 100%;
   background: #ffffff;
+  overflow: hidden;
 }
 
 #preview-frame {
@@ -1083,6 +1205,173 @@ body {
   cursor: default;
 }
 
+/* Save status emphasis — clear dirty dot badge instead of subtle pulse */
+#menubar #btn-save.is-dirty {
+  background: #054f9e;
+  border-color: #054f9e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #0969da) 35%, transparent);
+}
+#menubar #btn-save.is-dirty:hover {
+  background: #054f9e;
+}
+.save-dirty-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fef08a;
+  border: 1px solid #9a6700;
+  margin-left: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.save-dirty-dot.is-showing {
+  animation: qps-save-blink 1.2s ease-in-out infinite;
+}
+@keyframes qps-save-blink {
+  0%, 100% { opacity: 1; background: #fef08a; border-color: #9a6700; }
+  50% { opacity: 0.45; background: #d4a72c; border-color: #bf8700; }
+}
+
+/* Render status colours — consistent status scheme across chrome buttons */
+#btn-render.is-current {
+  background: #1a7f37;
+  border-color: #156a2c;
+  color: #ffffff;
+}
+#btn-render.is-current:hover {
+  background: #145325;
+}
+#btn-render.is-outdated {
+  background: #d4a72c;
+  border-color: #bf8700;
+  color: #ffffff;
+  font-weight: 600;
+}
+#btn-render.is-outdated:hover {
+  background: #bf8700;
+}
+#btn-render.is-rendering {
+  background: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  color: #ffffff;
+}
+#btn-render.is-rendering:hover {
+  background: #054f9e;
+}
+#btn-render.is-error {
+  background: #cf222e;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+#btn-render.is-error:hover {
+  background: #b91c1c;
+}
+
+/* Git — neutral inspection colour (no status colour) */
+#btn-git-panel {
+  background: var(--surface, #f6f8fa);
+  border-color: var(--border, #d0d7de);
+  color: var(--text, #1f2328);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#btn-git-panel:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+.git-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--bg, #ffffff);
+  flex-shrink: 0;
+}
+.git-status-dot.is-clean {
+  background: #1a7f37;
+  border-color: #156a2c;
+}
+.git-status-dot.is-dirty {
+  background: #d4a72c;
+  border-color: #bf8700;
+}
+.git-status-dot.is-error {
+  background: #cf222e;
+  border-color: #b91c1c;
+}
+.git-status-dot.is-none {
+  background: var(--muted, #59636e);
+  border-color: var(--border, #d0d7de);
+}
+
+/* Workspace toggle button in header */
+.workspace-toggle {
+  padding: 3px 9px;
+  font-size: 12.5px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.workspace-toggle:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+.workspace-toggle.is-active {
+  background: var(--bg, #ffffff);
+  color: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  font-weight: 600;
+  border-left: 3px solid var(--accent, #0969da);
+  padding-left: 6px;
+}
+.workspace-toggle.is-active:hover {
+  background: color-mix(in srgb, var(--accent, #0969da) 8%, var(--bg));
+}
+
+/* Outline toggle button in the document formatting bar */
+.format-outline-toggle {
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.format-outline-toggle .panel-arrow {
+  font-size: 10px;
+  color: var(--muted, #59636e);
+}
+.format-outline-toggle:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+.format-outline-toggle:hover .panel-arrow {
+  color: var(--text, #1f2328);
+}
+.format-outline-toggle.is-active {
+  background: var(--bg, #ffffff);
+  color: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  font-weight: 600;
+  border-left: 3px solid var(--accent, #0969da);
+  padding-left: 5px;
+}
+.format-outline-toggle.is-active .panel-arrow {
+  color: var(--accent, #0969da);
+}
+.format-outline-toggle.is-active:hover {
+  background: color-mix(in srgb, var(--accent, #0969da) 8%, var(--bg));
+}
+
 .dropdown-menu button.menu-danger {
   color: #cf222e !important;
 }
@@ -1123,7 +1412,7 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  height: auto !important;
+  height: calc(100vh - var(--toolbar-h));
 }
 
 #welcome-screen {
@@ -1337,6 +1626,65 @@ body.editor-fullscreen .cm-editor .cm-scroller {
 .git-commit-meta {
   color: var(--muted, #57606a);
   font-size: 11px;
+}
+
+.git-target-label {
+  font-size: 12px;
+  color: var(--muted, #57606a);
+  margin-bottom: 8px;
+}
+
+.git-target-label:empty {
+  display: none;
+}
+
+.git-deps-section {
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  background: var(--surface, #f6f8fa);
+}
+
+.git-deps-section.hidden {
+  display: none;
+}
+
+.git-deps-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.git-deps-list {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
+.git-deps-list.hidden {
+  display: none;
+}
+
+.git-deps-missing {
+  color: #b42318;
+  margin: 4px 0;
+}
+
+.git-deps-missing.hidden {
+  display: none;
+}
+
+.git-deps-include {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.git-deps-note {
+  color: var(--muted, #57606a);
+  margin-top: 6px;
 }
 
 /* Compact Non-Blocking Git Popover & Progress Status */
@@ -1554,7 +1902,7 @@ body {
 
 #workspace {
   flex: 1 1 auto;
-  height: auto !important;
+  height: calc(100vh - var(--toolbar-h));
   min-height: 0;
   overflow: hidden;
 }
@@ -1633,8 +1981,10 @@ body {
 }
 
 .mode-seg-btn.active {
-  background: var(--accent, #0969da);
-  color: #ffffff;
+  background: var(--bg, #ffffff);
+  color: var(--accent, #0969da);
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent, #0969da);
 }
 
 /* Render Split Button + Options Caret */
@@ -2033,7 +2383,8 @@ dialog.qps-dialog::backdrop {
 }
 
 #files-pane.hidden,
-#outline-list.hidden {
+#outline-list.hidden,
+#right-outline-list.hidden {
   display: none;
 }
 
@@ -2660,9 +3011,9 @@ body.mode-slides #preview-pane {
 
 /* Unrendered Changes Indicator on Render Buttons */
 #btn-render.is-outdated {
-  background: #dc2626 !important;
-  border-color: #b91c1c !important;
-  color: #ffffff !important;
+  background: #d4a72c;
+  border-color: #bf8700;
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -2678,7 +3029,7 @@ body.mode-slides #preview-pane {
 }
 
 #btn-render.is-outdated:hover {
-  background: #b91c1c !important;
+  background: #bf8700;
 }
 
 
@@ -2953,8 +3304,11 @@ body.mode-slides #preview-pane {
   gap: calc(4px * var(--ui-scale, 1));
 }
 
-#outline-sidebar {
+#outline-sidebar,
+#right-sidebar {
   width: calc(var(--sidebar-w, 240px) * var(--ui-scale, 1));
+  min-width: calc(var(--sidebar-w, 240px) * var(--ui-scale, 1));
+  flex: 0 0 calc(var(--sidebar-w, 240px) * var(--ui-scale, 1));
 }
 
 .sidebar-tab,
@@ -2965,6 +3319,8 @@ body.mode-slides #preview-pane {
 }
 
 #outline-list button,
+#right-outline-list button,
+#right-outline-list button,
 #files-list button {
   font-size: calc(12.5px * var(--ui-scale, 1));
   padding-top: calc(5px * var(--ui-scale, 1));
@@ -3034,4 +3390,541 @@ body.mode-slides #preview-pane {
 #zen-status-pill {
   font-size: calc(12px * var(--ui-scale, 1));
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+/* ==========================================================================
+   UI v2 — single top bar, single status voice, floating selection toolbar
+   (Later rules override the legacy menu/format-bar/button-colour blocks
+   above; the persistent #format-bar and #preview-badge are gone.)
+   ========================================================================== */
+
+.mode-seg-btn.hidden {
+  display: none;
+}
+
+/* Document title + dirty dot (centre of the top bar) */
+.doc-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#doc-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.doc-dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d4a72c;
+  flex-shrink: 0;
+}
+
+.doc-dirty-dot.hidden {
+  display: none;
+}
+
+/* Panel toggles (Files / Outline / Metadata, grouped top-left) — bordered
+   buttons so they read as panel switches, matching each other exactly */
+.panel-toggle {
+  background: var(--surface, #f6f8fa);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  color: var(--text, #1f2328);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.panel-toggle:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+#btn-workspace-toggle.is-active,
+#btn-outline-toggle.is-active,
+#btn-meta.is-active {
+  background: var(--bg, #ffffff);
+  color: var(--accent, #0969da);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent, #0969da);
+}
+
+/* Composite status — quiet text, no pill, no colour-coding */
+#status-text {
+  color: var(--muted, #59636e);
+  font-size: 12px;
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+/* One Primary at a time: Save while dirty, Render when saved-but-stale.
+   Both are neutral otherwise. */
+#menubar #btn-save {
+  background: var(--bg, #ffffff);
+  border-color: var(--border, #d0d7de);
+  color: var(--text, #1f2328);
+}
+
+#menubar #btn-save.is-primary {
+  background: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  color: #ffffff;
+}
+
+#btn-render.is-current,
+#btn-render.is-outdated,
+#btn-render.is-rendering,
+#btn-render.is-error {
+  background: var(--surface, #f6f8fa);
+  border-color: var(--border, #d0d7de);
+  color: var(--text, #1f2328);
+  font-weight: 500;
+}
+
+#btn-render.is-outdated::after {
+  content: none;
+}
+
+#btn-render.is-primary {
+  background: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+#btn-render.is-primary:hover {
+  background: #054f9e;
+}
+
+.app-menu-trigger {
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 8px;
+}
+
+/* Tab strip only earns its row with 2+ documents; "+" sits next to the tabs */
+#tab-list {
+  flex: 0 1 auto;
+}
+
+/* Legacy persistent format bar is retired (floating toolbar replaces it) */
+#format-bar {
+  display: none;
+}
+
+/* Floating selection toolbar */
+#floating-toolbar {
+  position: fixed;
+  z-index: 1200;
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(31, 35, 40, 0.16), 0 2px 6px rgba(31, 35, 40, 0.08);
+  padding: 4px;
+  max-width: calc(100vw - 16px);
+}
+
+#floating-toolbar.hidden {
+  display: none !important;
+}
+
+.float-bar-main {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.float-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#floating-toolbar button {
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 7px;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--text, #1f2328);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#floating-toolbar button:hover {
+  background: var(--hover-bg, #eaeef2);
+}
+
+#floating-toolbar .toolbar-sep {
+  margin: 0 4px;
+}
+
+.float-insert-toggle {
+  font-weight: 600;
+}
+
+/* Docked (collapsed cursor) shows the full format group — see UI v3 below */
+
+.float-insert-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 215px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(31, 35, 40, 0.16);
+  padding: 4px;
+  z-index: 1201;
+}
+
+.float-insert-menu.hidden {
+  display: none;
+}
+
+#floating-toolbar .float-insert-menu button {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+
+/* Docked bar (collapsed cursor) — superseded by the UI v3 rules below */
+
+/* Slide mode: the floating bar becomes a fixed dock over the preview */
+#floating-toolbar.is-slide-dock {
+  top: calc(var(--header-h, 74px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.float-present-btn {
+  font-weight: 600;
+  border-left: 1px solid var(--border, #d0d7de) !important;
+  border-radius: 0 6px 6px 0 !important;
+  margin-left: 2px;
+}
+
+/* ==========================================================================
+   UI v3 — centred mode switch, status pill, docked floating bar
+   ========================================================================== */
+
+/* True centring: three-column grid so the mode switch sits dead-centre
+   regardless of left/right cluster widths. The filename lives on the tab
+   strip below, not in this bar. */
+#menubar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.menubar-left {
+  justify-self: start;
+}
+
+.menubar-center {
+  justify-self: center;
+}
+
+.menubar-right {
+  justify-self: end;
+}
+
+/* Status pill: bordered chip with a state dot so it reads as status,
+   not as stray body text. Dot colour follows [data-state]. */
+#status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 999px;
+  background: var(--surface, #f6f8fa);
+  color: var(--muted, #59636e);
+  padding: 3px 10px;
+  /* Right cluster order is Save · Render · Git · Status (pill at the edge) */
+  margin-right: 0;
+}
+
+.render-split {
+  /* Flex gap on .menubar-right now handles spacing on both sides */
+  margin-right: 0;
+}
+
+#status-text::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted, #59636e);
+  flex-shrink: 0;
+}
+
+#status-text[data-state="saved"]::before {
+  background: #1a7f37;
+}
+
+#status-text[data-state="dirty"]::before,
+#status-text[data-state="outdated"]::before {
+  background: #bf8700;
+}
+
+#status-text[data-state="rendering"]::before {
+  background: var(--accent, #0969da);
+}
+
+#status-text[data-state="error"]::before {
+  background: #cf222e;
+}
+
+/* Docked floating bar (collapsed cursor, editor focused): full format bar
+   bottom-centre — prominent enough to find, clear of the cursor line. */
+#floating-toolbar.is-docked {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 34px rgba(31, 35, 40, 0.22), 0 2px 8px rgba(31, 35, 40, 0.12);
+}
+
+#floating-toolbar.is-docked .float-insert-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+#floating-toolbar.is-docked button {
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   UI v4 — File/View/Advanced menus (left), icon columns, zoom submenus
+   ========================================================================== */
+
+.menubar-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border, #d0d7de);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.menu-button .menu-caret {
+  font-size: 9px;
+  color: var(--muted, #59636e);
+  margin-left: 1px;
+}
+
+#btn-app-menu {
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 10px;
+}
+
+/* Shared menu row anatomy: [check 14px] [icon 20px] [label flex] [kbd] */
+.dropdown-menu .menu-item {
+  gap: 8px;
+}
+
+.menu-check {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  color: var(--accent, #0969da);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.menu-icon {
+  width: 20px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted, #59636e);
+}
+
+.menu-item:hover .menu-icon {
+  color: var(--text, #1f2328);
+}
+
+.menu-label {
+  flex: 1;
+  text-align: left;
+}
+
+.menu-glyph {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 13px;
+  color: var(--text, #1f2328);
+}
+
+/* Zoom submenus in the View menu: fly out to the right on hover/focus */
+.submenu {
+  position: relative;
+}
+
+.submenu-trigger {
+  width: 100%;
+}
+
+.submenu-caret {
+  color: var(--muted, #59636e);
+  font-size: 11px;
+  flex: none;
+}
+
+.submenu-menu {
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -5px;
+  min-width: 205px;
+  display: none;
+  flex-direction: column;
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.16);
+  padding: 4px 0;
+  z-index: 1200;
+}
+
+.submenu:hover .submenu-menu,
+.submenu:focus-within .submenu-menu {
+  display: flex;
+}
+
+/* Insert popover rows share the same anatomy */
+.float-insert-menu .menu-label {
+  flex: 1;
+  text-align: left;
+}
+
+.float-insert-menu kbd {
+  font-size: 11px;
+  color: var(--muted, #59636e);
+  font-family: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+/* ==========================================================================
+   UI v5 — Save/Render buttons mirror document/preview state (dot + colour).
+   The status pill text beside them spells the same state out in words.
+   Save:   green dot + neutral/disabled  = saved
+           red                            = unsaved changes (active)
+   Render: green dot + neutral (active)   = preview up to date
+           amber                          = saved but preview outdated
+           blue = rendering, red = last render failed
+   ========================================================================== */
+
+.btn-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-left: 7px;
+  vertical-align: middle;
+  background: var(--muted, #59636e);
+  flex: none;
+}
+
+/* --- Save --- */
+#menubar #btn-save[data-state="saved"] {
+  background: var(--bg, #ffffff);
+  border-color: var(--border, #d0d7de);
+  color: var(--muted, #59636e);
+}
+
+#menubar #btn-save[data-state="saved"]:disabled {
+  /* Stay readable so the green dot registers even while inactive */
+  opacity: 1;
+}
+
+#btn-save[data-state="saved"] .btn-status-dot {
+  background: #1a7f37;
+}
+
+#menubar #btn-save[data-state="dirty"] {
+  background: #cf222e;
+  border-color: #a40e26;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+#menubar #btn-save[data-state="dirty"]:hover {
+  background: #a40e26;
+}
+
+#btn-save[data-state="dirty"] .btn-status-dot {
+  background: #ffffff;
+}
+
+/* --- Render --- */
+#btn-render[data-state="saved"] .btn-status-dot {
+  background: #1a7f37;
+}
+
+#btn-render[data-state="outdated"] {
+  background: #d4a72c;
+  border-color: #bf8700;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+#btn-render[data-state="outdated"]:hover {
+  background: #bf8700;
+}
+
+#btn-render[data-state="outdated"] .btn-status-dot {
+  background: #fff8c5;
+}
+
+#btn-render[data-state="rendering"] {
+  background: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+  color: #ffffff;
+}
+
+#btn-render[data-state="rendering"]:disabled {
+  opacity: 1;
+}
+
+#btn-render[data-state="rendering"] .btn-status-dot {
+  background: #ffffff;
+  animation: qps-tab-pulse 1s ease-in-out infinite;
+}
+
+#btn-render[data-state="error"] {
+  background: #cf222e;
+  border-color: #a40e26;
+  color: #ffffff;
+}
+
+#btn-render[data-state="error"] .btn-status-dot {
+  background: #ffffff;
+}
+
+/* Status pill: unsaved now shares Save's red (outdated stays amber) */
+#status-text[data-state="dirty"]::before {
+  background: #cf222e;
+}
+
+#zen-status-pill.is-dirty .zen-dot {
+  background: #cf222e;
 }

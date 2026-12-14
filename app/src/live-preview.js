@@ -236,7 +236,11 @@ class YamlToggleWidget extends WidgetType {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "cm-yaml-toggle";
-    btn.textContent = this.folded ? "+ YAML Metadata (click to expand)" : "- Hide YAML Metadata";
+    // In-document YAML stays expandable/editable: the sidebar form covers
+    // the common fields, but anything beyond it is added here in the raw
+    // frontmatter. The top-bar Metadata button opens the sidebar form.
+    btn.textContent = this.folded ? "▶ YAML Metadata (click to expand)" : "▼ Hide YAML Metadata";
+    btn.title = "Show or hide the raw YAML metadata";
     btn.addEventListener("mousedown", (e) => {
       e.preventDefault();
       view.dispatch({ effects: toggleYamlFold.of(!this.folded) });

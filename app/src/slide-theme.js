@@ -687,7 +687,7 @@ export function createSlideTheme(ctx) {
 
     const metaNote = document.createElement("div");
     metaNote.style.cssText = "background:#18181f;border:1px solid #2e2e3a;border-radius:6px;padding:10px;color:#a1a1aa;line-height:1.45;font-size:11px;";
-    metaNote.textContent = "Presentation Title, Subtitle, Author, Institute, and Date are managed via the Metadata button in the top formatting bar.";
+    metaNote.textContent = "Presentation Title, Subtitle, Author, Institute, and Date are managed via the Metadata button in the top bar.";
 
     rightPane.append("Live Preview", previewFrame, sectionPreviewFrame, metaNote);
     body.append(leftPane, rightPane);

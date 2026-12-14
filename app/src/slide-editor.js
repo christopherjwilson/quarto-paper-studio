@@ -170,7 +170,8 @@ export function createSlideEditorController({
   const saveQmd = async (nextQmd, opts = {}) => {
     captureSlideRestore(opts);
     if (!opts.autoRender) {
-      document.getElementById("btn-render")?.classList.add("is-outdated");
+      const renderBtnEl = document.getElementById("btn-render");
+      if (renderBtnEl) renderBtnEl.dataset.state = "outdated";
     }
     await applyQmdUpdate(nextQmd, { autoRender: Boolean(opts.autoRender) });
   };

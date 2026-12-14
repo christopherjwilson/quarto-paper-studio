@@ -298,9 +298,163 @@ function formatTimestampedMessage(rawMessage) {
   return `[${stamp}] ${clean}`;
 }
 
+function gitErrorMessage(err) {
+  const stderr = String(err?.stderr || "").trim();
+  if (stderr) return stderr.split(/\r?\n/).filter(Boolean).slice(-3).join("\n");
+  return String(err?.message || "Git command failed");
+}
+
+// Repo-relative (POSIX) path of the project folder, "" when the project is
+// the repo root, null when the project somehow sits outside the repo.
+function projectRelToRepo(repoRoot, projectDir) {
+  if (!repoRoot || !projectDir) return "";
+  const rel = path.relative(repoRoot, projectDir).split(path.sep).join("/");
+  if (rel === ".." || rel.startsWith("../")) return null;
+  return rel;
+}
+
+function isMilestoneMessage(message) {
+  return /^(?:\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*)?\[Milestone\]/.test(String(message || "").trim());
+}
+
+const GENERATED_SEGMENTS = new Set([".quarto", "_freeze", "_site", "_book", "_output", "node_modules"]);
+
+// Generated Quarto/R output that must never enter the revision audit trail,
+// regardless of the user's .gitignore. relProjectPath is project-relative.
+function isGeneratedProjectPath(relProjectPath) {
+  if (!relProjectPath) return false;
+  const parts = relProjectPath.split("/").filter(Boolean);
+  if (parts.some((p) => GENERATED_SEGMENTS.has(p) || p.endsWith("_files"))) return true;
+  if (parts.length === 1 && /\.(?:html|pdf|docx)$/i.test(parts[0])) return true;
+  return false;
+}
+
+function parsePorcelainStatus(stdout) {
+  return String(stdout || "")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const code = line.slice(0, 2);
+      let rel = line.slice(3).trim();
+      let origPath = null;
+      if (rel.includes(" -> ")) {
+        const [orig, next] = rel.split(" -> ");
+        origPath = orig.trim().replace(/^"|"$/g, "");
+        rel = (next || "").trim();
+      }
+      rel = rel.replace(/^"|"$/g, "");
+      return { code: code.trim() || "M", label: formatPorcelainLabel(code), relPath: rel, origPath };
+    });
+}
+
+// Working-tree changes scoped to the project folder, generated outputs
+// filtered out. Shared by /git/diff and milestone staging so the reviewed
+// file set is exactly the committed file set.
+async function collectProjectChanges(repoRoot, projectRel) {
+  const args = ["status", "--porcelain", "-uall"];
+  if (projectRel) args.push("--", projectRel);
+  const { stdout } = await runGit(repoRoot, args);
+  const toProject = (repoRelPath) => {
+    if (!repoRelPath || !projectRel) return repoRelPath;
+    if (repoRelPath === projectRel) return "";
+    return repoRelPath.startsWith(`${projectRel}/`) ? repoRelPath.slice(projectRel.length + 1) : repoRelPath;
+  };
+  return parsePorcelainStatus(stdout)
+    .map((entry) => ({
+      ...entry,
+      projectRelPath: toProject(entry.relPath),
+      origProjectRelPath: entry.origPath ? toProject(entry.origPath) : null
+    }))
+    .filter((entry) => !isGeneratedProjectPath(entry.projectRelPath));
+}
+
+// Local files the document references (bibliography, images/media, CSS/CSL,
+// included .qmd files, the slide theme stylesheet), as project-relative
+// POSIX paths. Files read dynamically by R/Python chunks are undetectable.
+function extractDocumentDependencies(content, projectDir) {
+  const text = String(content || "");
+  const refs = new Set();
+  const addRef = (raw) => {
+    if (!raw) return;
+    let ref = String(raw).trim().replace(/^<|>$/g, "");
+    ref = ref.split("#")[0].split("?")[0].trim();
+    if (!ref || /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(ref) || /^(?:data|mailto|tel):/i.test(ref) || ref.startsWith("/")) return;
+    try { ref = decodeURIComponent(ref); } catch {}
+    refs.add(ref);
+  };
+  for (const bib of extractBibliographyPaths(text)) addRef(bib);
+  for (const key of ["css", "csl"]) {
+    const single = text.match(new RegExp(`^${key}:\\s*["']?([^"'\\n\\r]+?)["']?\\s*$`, "m"));
+    if (single && !single[1].startsWith("[")) {
+      addRef(single[1]);
+    } else {
+      const list = text.match(new RegExp(`^${key}:\\s*\\r?\\n((?:\\s+-\\s+.+\\r?\\n?)+)`, "m"));
+      if (list) {
+        for (const line of list[1].split(/\r?\n/)) {
+          const m = line.match(/\s+-\s+(.+)$/);
+          if (m) addRef(m[1].replace(/^["']|["']$/g, ""));
+        }
+      }
+    }
+  }
+  for (const m of text.matchAll(/!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+["'][^)]*)?\)/g)) addRef(m[1]);
+  for (const m of text.matchAll(/<(?:img|source|video|audio|link|script|track)\b[^>]*?(?:src|href)\s*=\s*["']([^"']+)["']/gi)) addRef(m[1]);
+  for (const m of text.matchAll(/\{\{<\s*include\s+([^\s>]+?)\s*>\}\}/g)) addRef(m[1]);
+  if (text.includes("studio-theme.css")) addRef("studio-theme.css");
+  const resolved = [];
+  for (const ref of refs) {
+    let full;
+    try { full = resolveWithinDir(projectDir, ref); } catch { continue; }
+    const relProject = path.relative(projectDir, full).split(path.sep).join("/");
+    if (relProject && !relProject.startsWith("..")) resolved.push(relProject);
+  }
+  return [...new Set(resolved)];
+}
+
+// Referenced files that currently have uncommitted changes, as
+// repo-relative paths. Recomputed server-side at commit time.
+async function collectChangedDependencyPaths({ qmdPath, projectDir, projectRel, changes }) {
+  let content = "";
+  try { content = await fs.readFile(qmdPath, "utf8"); } catch { return []; }
+  const refs = extractDocumentDependencies(content, projectDir);
+  const qmdProjectRel = path.relative(projectDir, qmdPath).split(path.sep).join("/");
+  const changedRefs = new Set(changes.map((e) => e.projectRelPath));
+  return refs
+    .filter((ref) => ref !== qmdProjectRel && changedRefs.has(ref))
+    .map((ref) => (projectRel ? `${projectRel}/${ref}` : ref));
+}
+
+// The path a file had at a given commit, following renames. Walks the
+// follow-history newest-first and uses the first entry whose commit is an
+// ancestor of (or equal to) the target — that entry's recorded name is the
+// name the file carried at the target. Null if it did not exist then.
+async function resolvePathAtCommit(repoRoot, hash, relFile) {
+  try {
+    const { stdout } = await runGit(repoRoot, ["log", "--follow", "--name-only", "--format=%H", "-n", "200", "--", relFile]);
+    const entries = [];
+    let currentHash = null;
+    for (const line of stdout.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (/^[0-9a-f]{40}$/.test(trimmed)) { currentHash = trimmed; continue; }
+      if (currentHash && trimmed) {
+        entries.push({ hash: currentHash, pathAtCommit: trimmed });
+        currentHash = null;
+      }
+    }
+    for (const entry of entries) {
+      try {
+        await runGit(repoRoot, ["merge-base", "--is-ancestor", entry.hash, hash]);
+        return entry.pathAtCommit;
+      } catch { /* not an ancestor of the target; keep walking back */ }
+    }
+  } catch {}
+  return null;
+}
+
 
 const execFileRenderAsync = promisify(execFile);
 let renderInFlight = false;
+let gitMutationInFlight = false;
 let renderInFlightFor = null;
 const lastRenderErrorByPath = new Map();
 
@@ -859,15 +1013,29 @@ export function createApiServer({
     if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
     const { qmdPath, projectDir } = target;
     if (!projectDir) {
-      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null }, origin);
+      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null, hasIdentity: false, projectRel: null }, origin);
       return;
     }
     const repoRoot = await getGitRepoRoot(projectDir);
+    let hasIdentity = false;
+    if (repoRoot) {
+      try {
+        await runGit(repoRoot, ["config", "user.email"]);
+        hasIdentity = true;
+      } catch {
+        try {
+          await runGit(repoRoot, ["config", "user.name"]);
+          hasIdentity = true;
+        } catch {}
+      }
+    }
     sendJson(res, 200, {
       hasDoc: Boolean(qmdPath),
       isRepo: Boolean(repoRoot),
       repoRoot,
-      filePath: qmdPath || null
+      filePath: qmdPath || null,
+      hasIdentity,
+      projectRel: repoRoot ? projectRelToRepo(repoRoot, projectDir) : null
     }, origin);
     return;
   }
@@ -888,8 +1056,11 @@ export function createApiServer({
     "Thumbs.db"
   ];
 
-  async function syncQuartoGitignore(repoRoot) {
-    const gitignorePath = path.join(repoRoot, ".gitignore");
+  // Rules are written to the project's own .gitignore: patterns are
+  // relative to that folder, so they apply correctly even when the
+  // project is a subdirectory of a larger repository.
+  async function syncQuartoGitignore(projectDir) {
+    const gitignorePath = path.join(projectDir, ".gitignore");
     let existing = "";
     try {
       existing = await fs.readFile(gitignorePath, "utf8");
@@ -907,6 +1078,9 @@ export function createApiServer({
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/init") {
+    if (gitMutationInFlight) { sendJson(res, 409, { error: "A Git operation is already in progress" }, origin); return; }
+    gitMutationInFlight = true;
+    try {
     const initBody = await readJsonBody(req).catch(() => ({}));
     const initTarget = docTargetFromPath(initBody.path);
     if (initTarget.error) { sendJson(res, 400, { error: initTarget.error }, origin); return; }
@@ -917,7 +1091,7 @@ export function createApiServer({
     }
     const existingRoot = await getGitRepoRoot(projectDir);
     if (existingRoot) {
-      await syncQuartoGitignore(existingRoot);
+      await syncQuartoGitignore(projectDir);
       sendJson(res, 200, { ok: true, alreadyRepo: true, repoRoot: existingRoot }, origin);
       return;
     }
@@ -926,6 +1100,12 @@ export function createApiServer({
     const repoRoot = await getGitRepoRoot(projectDir);
     sendJson(res, 200, { ok: true, alreadyRepo: false, repoRoot }, origin);
     return;
+    } catch (err) {
+      sendJson(res, 400, { error: gitErrorMessage(err) }, origin);
+      return;
+    } finally {
+      gitMutationInFlight = false;
+    }
   }
 
   if (req.method === "POST" && reqUrl.pathname === "/git/gitignore") {
@@ -942,54 +1122,133 @@ export function createApiServer({
       sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
       return;
     }
-    const result = await syncQuartoGitignore(repoRoot);
+    const result = await syncQuartoGitignore(projectDir);
     sendJson(res, 200, { ok: true, ...result }, origin);
     return;
   }
 
-  if (req.method === "POST" && reqUrl.pathname === "/git/commit") {
-    const body = await readJsonBody(req);
+  if (req.method === "POST" && reqUrl.pathname === "/git/dependencies") {
+    const body = await readJsonBody(req).catch(() => ({}));
     const target = docTargetFromPath(body.path);
     if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
     const { qmdPath, projectDir } = target;
     if (!qmdPath || !projectDir) {
-      sendJson(res, 400, { error: "No active document open" }, origin);
+      sendJson(res, 200, { isRepo: false, dependencies: [], missing: [] }, origin);
       return;
     }
     const repoRoot = await getGitRepoRoot(projectDir);
     if (!repoRoot) {
-      sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
+      sendJson(res, 200, { isRepo: false, dependencies: [], missing: [] }, origin);
       return;
     }
-    const scope = body.scope === "project" ? "project" : "file";
-    const rawNote = String(body.message || "").trim();
-    const formattedNote = scope === "project"
-      ? (rawNote ? `[Milestone] ${rawNote}` : "[Milestone] Project snapshot")
-      : rawNote;
-    const message = formatTimestampedMessage(formattedNote);
-
-    if (scope === "project") {
-      await runGit(repoRoot, ["add", "-A"]);
-      const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain"]);
-      if (!statusOut.trim()) {
-        sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
-        return;
-      }
-      await runGit(repoRoot, ["commit", "-m", message]);
-    } else {
-      const relFile = path.relative(repoRoot, qmdPath);
-      await runGit(repoRoot, ["add", "--", relFile]);
-      const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "--", relFile]);
-      if (!statusOut.trim()) {
-        sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
-        return;
-      }
-      await runGit(repoRoot, ["commit", "-m", message, "--", relFile]);
+    const projectRel = projectRelToRepo(repoRoot, projectDir);
+    if (projectRel === null) {
+      sendJson(res, 400, { error: "Document folder is outside the Git repository" }, origin);
+      return;
     }
-
-    const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
-    sendJson(res, 200, { ok: true, noChanges: false, scope, commit: revOut.trim(), message }, origin);
+    let content = typeof body.content === "string" ? body.content : "";
+    if (!content) {
+      try { content = await fs.readFile(qmdPath, "utf8"); } catch {}
+    }
+    const refs = extractDocumentDependencies(content, projectDir);
+    const qmdProjectRel = path.relative(projectDir, qmdPath).split(path.sep).join("/");
+    const changes = await collectProjectChanges(repoRoot, projectRel);
+    const changedByProjectRel = new Map(changes.map((e) => [e.projectRelPath, e]));
+    const dependencies = [];
+    const missing = [];
+    for (const ref of refs) {
+      if (ref === qmdProjectRel) continue;
+      const repoRel = projectRel ? `${projectRel}/${ref}` : ref;
+      let exists = true;
+      try { await fs.access(resolveWithinDir(projectDir, ref)); } catch { exists = false; }
+      if (!exists) {
+        missing.push({ projectRelPath: ref, relPath: repoRel });
+        continue;
+      }
+      const entry = changedByProjectRel.get(ref);
+      if (entry) dependencies.push({ relPath: repoRel, projectRelPath: ref, code: entry.code, label: entry.label });
+    }
+    sendJson(res, 200, { isRepo: true, repoRoot, projectRel, dependencies, missing }, origin);
     return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/git/commit") {
+    if (gitMutationInFlight) { sendJson(res, 409, { error: "A Git operation is already in progress" }, origin); return; }
+    gitMutationInFlight = true;
+    try {
+      const body = await readJsonBody(req);
+      const target = docTargetFromPath(body.path);
+      if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+      const { qmdPath, projectDir } = target;
+      if (!qmdPath || !projectDir) {
+        sendJson(res, 400, { error: "No active document open" }, origin);
+        return;
+      }
+      const repoRoot = await getGitRepoRoot(projectDir);
+      if (!repoRoot) {
+        sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
+        return;
+      }
+      const projectRel = projectRelToRepo(repoRoot, projectDir);
+      if (projectRel === null) {
+        sendJson(res, 400, { error: "Document folder is outside the Git repository" }, origin);
+        return;
+      }
+      const scope = body.scope === "project" ? "project" : "file";
+      const rawNote = String(body.message || "").trim();
+      const formattedNote = scope === "project"
+        ? (rawNote ? `[Milestone] ${rawNote}` : "[Milestone] Project snapshot")
+        : rawNote;
+      const message = formatTimestampedMessage(formattedNote);
+      const changes = await collectProjectChanges(repoRoot, projectRel);
+      const stagePathsFor = (entries) => [...new Set(entries.flatMap((e) => (e.origPath ? [e.origPath, e.relPath] : [e.relPath])))];
+
+      if (scope === "project") {
+        if (!changes.length) {
+          sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
+          return;
+        }
+        await runGit(repoRoot, ["add", "-A", "--", ...stagePathsFor(changes)]);
+        if (projectRel) {
+          await runGit(repoRoot, ["commit", "-m", message, "--", projectRel]);
+        } else {
+          await runGit(repoRoot, ["commit", "-m", message]);
+        }
+        const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
+        sendJson(res, 200, {
+          ok: true, noChanges: false, scope, commit: revOut.trim(), message,
+          files: changes.map((e) => e.relPath), fileCount: changes.length
+        }, origin);
+        return;
+      }
+
+      const relFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
+      // Dependency inclusion is recomputed here from the saved document;
+      // a client-supplied file list is never trusted.
+      const includedDependencies = body.includeDependencies === true
+        ? await collectChangedDependencyPaths({ qmdPath, projectDir, projectRel, changes })
+        : [];
+      const commitPaths = [...new Set([relFile, ...includedDependencies])];
+      const relevant = changes.filter((e) => commitPaths.includes(e.relPath));
+      if (!relevant.length) {
+        sendJson(res, 200, { ok: true, noChanges: true, scope, message, includedDependencies: [] }, origin);
+        return;
+      }
+      await runGit(repoRoot, ["add", "-A", "--", ...stagePathsFor(relevant)]);
+      await runGit(repoRoot, ["commit", "-m", message, "--", ...commitPaths]);
+      const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
+      sendJson(res, 200, {
+        ok: true, noChanges: false, scope, commit: revOut.trim(), message,
+        includedDependencies: includedDependencies.filter((d) => relevant.some((e) => e.relPath === d)),
+        files: relevant.map((e) => e.relPath), fileCount: relevant.length
+      }, origin);
+      return;
+    } catch (err) {
+      sendJson(res, 400, { error: gitErrorMessage(err) }, origin);
+      return;
+    } finally {
+      gitMutationInFlight = false;
+    }
   }
 
   if (req.method === "GET" && reqUrl.pathname === "/git/diff") {
@@ -1005,6 +1264,11 @@ export function createApiServer({
       sendJson(res, 200, { isRepo: false, changedFiles: [], diffText: "" }, origin);
       return;
     }
+    const projectRel = projectRelToRepo(repoRoot, projectDir);
+    if (projectRel === null) {
+      sendJson(res, 400, { error: "Document folder is outside the Git repository" }, origin);
+      return;
+    }
 
     const activeRelFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
     const requestedFile = reqUrl.searchParams.get("file");
@@ -1013,35 +1277,13 @@ export function createApiServer({
       const resolvedReq = resolveWithinDir(repoRoot, requestedFile);
       targetRelFile = path.relative(repoRoot, resolvedReq).split(path.sep).join("/");
     }
+    if (projectRel && targetRelFile !== projectRel && !targetRelFile.startsWith(`${projectRel}/`)) {
+      sendJson(res, 400, { error: "File is outside the project folder" }, origin);
+      return;
+    }
 
-    const { stdout: statusOut } = await runGit(repoRoot, ["status", "--porcelain", "-uall"]);
-    const changedFiles = statusOut
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => {
-        const code = line.slice(0, 2);
-        let rel = line.slice(3).trim();
-        if (rel.includes(" -> ")) rel = rel.split(" -> ").pop().trim();
-        rel = rel.replace(/^"|"$/g, "");
-        return {
-          code: code.trim() || "M",
-          label: formatPorcelainLabel(code),
-          relPath: rel,
-          isCurrent: rel === activeRelFile
-        };
-      })
-      .filter((f) => {
-        if (f.isCurrent) return true;
-        if (f.code === "??" && (
-          f.relPath.startsWith("_extensions/") ||
-          f.relPath.startsWith(".quarto/") ||
-          f.relPath.startsWith("_freeze/") ||
-          /(^|\/)[^/]+_files\//.test(f.relPath)
-        )) {
-          return false;
-        }
-        return true;
-      });
+    const allChanges = await collectProjectChanges(repoRoot, projectRel);
+    const changedFiles = allChanges.map((f) => ({ ...f, isCurrent: f.relPath === activeRelFile }));
 
     changedFiles.sort((a, b) => (a.isCurrent === b.isCurrent ? a.relPath.localeCompare(b.relPath) : a.isCurrent ? -1 : 1));
 
@@ -1097,12 +1339,19 @@ export function createApiServer({
       sendJson(res, 200, { isRepo: false, commits: [] }, origin);
       return;
     }
+    const projectRel = projectRelToRepo(repoRoot, projectDir);
+    if (projectRel === null) {
+      sendJson(res, 400, { error: "Document folder is outside the Git repository" }, origin);
+      return;
+    }
     const scope = reqUrl.searchParams.get("scope") === "project" ? "project" : "file";
     const relFile = path.relative(repoRoot, qmdPath);
     const sep = "||";
     const recSep = "---QPS-COMMIT---";
     const logArgs = scope === "project"
-      ? ["log", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso"]
+      ? (projectRel
+          ? ["log", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso", "--", projectRel]
+          : ["log", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso"])
       : ["log", "--follow", "-n", "50", `--format=${recSep}%h${sep}%ad${sep}%s`, "--date=iso", "--", relFile];
     let stdout = "";
     try {
@@ -1122,7 +1371,7 @@ export function createApiServer({
           hash: hash.trim(),
           date: date.trim(),
           message,
-          isMilestone: message.includes("[Milestone]")
+          isMilestone: isMilestoneMessage(message)
         };
       });
     sendJson(res, 200, { isRepo: true, repoRoot, scope, commits }, origin);
@@ -1145,8 +1394,15 @@ export function createApiServer({
       return;
     }
     const relFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
-    const { stdout: content } = await runGit(repoRoot, ["show", `${hash}:${relFile}`]);
-    sendJson(res, 200, { ok: true, hash, content }, origin);
+    const pathAtCommit = (await resolvePathAtCommit(repoRoot, hash, relFile)) || relFile;
+    let content;
+    try {
+      ({ stdout: content } = await runGit(repoRoot, ["show", `${hash}:${pathAtCommit}`]));
+    } catch {
+      sendJson(res, 400, { error: `This document did not exist at revision ${hash}.` }, origin);
+      return;
+    }
+    sendJson(res, 200, { ok: true, hash, content, pathAtCommit }, origin);
     return;
   }
 

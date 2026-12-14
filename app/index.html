@@ -11,47 +11,60 @@
   <header id="app-header">
     <nav id="menubar" aria-label="Application Menu">
       <div class="menubar-left">
-        <div class="dropdown">
-          <button type="button" class="menu-trigger" id="btn-file-menu">File</button>
-          <div class="dropdown-menu hidden" id="file-menu">
-            <button type="button" data-file-action="open">Open Existing File...</button>
-            <button type="button" id="btn-workspace-files" class="menu-item"><span>Workspace Files...</span><kbd>Ctrl+O</kbd></button>
-            <button type="button" data-file-action="new-blank">New Blank Document...</button>
-            <button type="button" id="btn-new-from-template">New from Template...</button>
-            <button type="button" id="btn-save-as" class="menu-item"><span>Save As...</span><kbd>Ctrl+Shift+S</kbd></button>
-            <button type="button" id="btn-close-doc" class="menu-item"><span>Close Tab</span><kbd>Ctrl+W</kbd></button>
-            <button type="button" id="btn-close-workspace" class="menu-item"><span>Close Workspace Folder</span></button>
+        <div class="dropdown menu-dropdown">
+          <button type="button" id="btn-file-menu" class="panel-toggle menu-button" title="Document actions" aria-haspopup="menu">File <span class="menu-caret" aria-hidden="true">&#9662;</span></button>
+          <div class="dropdown-menu hidden" id="file-menu" role="menu">
+            <button type="button" data-file-action="open" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg></span><span class="menu-label">Open Existing File...</span></button>
+            <button type="button" id="btn-workspace-files" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="2 15 12 15 12 21"></polyline></svg></span><span class="menu-label">Workspace Files...</span><kbd>Ctrl+O</kbd></button>
             <div class="dropdown-divider"></div>
-            <button type="button" id="btn-stop" class="menu-danger">Stop Server</button>
+            <button type="button" data-file-action="new-blank" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg></span><span class="menu-label">New Blank Document...</span></button>
+            <button type="button" id="btn-new-from-template" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg></span><span class="menu-label">New from Template...</span></button>
+            <button type="button" id="btn-save-as" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg></span><span class="menu-label">Save As...</span><kbd>Ctrl+Shift+S</kbd></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-close-doc" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg></span><span class="menu-label">Close Tab</span><kbd>Ctrl+W</kbd></button>
+            <button type="button" id="btn-close-workspace" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><line x1="10" y1="10" x2="14" y2="14"></line><line x1="14" y1="10" x2="10" y2="14"></line></svg></span><span class="menu-label">Close Workspace Folder</span></button>
           </div>
         </div>
-
-        <div class="dropdown">
-          <button type="button" class="menu-trigger" id="btn-view-menu">View</button>
-          <div class="dropdown-menu hidden menu-wide" id="view-menu">
-            <button type="button" id="btn-outline" class="menu-item"><span>Toggle Outline</span></button>
-            <button type="button" id="btn-files-sidebar" class="menu-item"><span>Toggle Files</span></button>
-            <button type="button" id="btn-toggle-format-bar" class="menu-item"><span>Hide Formatting Bar</span></button>
-            <button type="button" id="btn-zen-mode" class="menu-item"><span>Zen Mode</span><kbd>Alt+Z</kbd></button>
-            <button type="button" id="btn-fullscreen-editor" class="menu-item" title="Toggle Full Screen (Ctrl+Shift+F)"><span>Full Screen</span><kbd>Ctrl+Shift+F</kbd></button>
+        <div class="dropdown menu-dropdown">
+          <button type="button" id="btn-view-menu" class="panel-toggle menu-button" title="View and appearance" aria-haspopup="menu">View <span class="menu-caret" aria-hidden="true">&#9662;</span></button>
+          <div class="dropdown-menu hidden menu-wide" id="view-menu" role="menu">
+            <button type="button" id="btn-zen-mode" class="menu-item"><span class="menu-check" id="zen-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg></span><span class="menu-label">Zen Mode</span><kbd>Alt+Z</kbd></button>
+            <button type="button" id="btn-fullscreen-editor" class="menu-item" title="Toggle Full Screen (Ctrl+Shift+F)"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg></span><span class="menu-label">Full Screen</span><kbd>Ctrl+Shift+F</kbd></button>
+            <button type="button" id="btn-appearance" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg></span><span class="menu-label">Editor Appearance...</span></button>
             <div class="dropdown-divider"></div>
-            <button type="button" id="btn-zoom-in" class="menu-item"><span>Editor Zoom In</span><kbd>Ctrl+=</kbd></button>
-            <button type="button" id="btn-zoom-out" class="menu-item"><span>Editor Zoom Out</span><kbd>Ctrl+-</kbd></button>
-            <button type="button" id="btn-zoom-reset" class="menu-item"><span>Reset Editor Zoom (<span id="view-zoom-val">16px</span>)</span><kbd>Ctrl+0</kbd></button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="btn-ui-zoom-in" class="menu-item"><span>UI Zoom In</span><kbd>Ctrl+Shift+=</kbd></button>
-            <button type="button" id="btn-ui-zoom-out" class="menu-item"><span>UI Zoom Out</span><kbd>Ctrl+Shift+-</kbd></button>
-            <button type="button" id="btn-ui-zoom-reset" class="menu-item"><span>Reset UI Zoom (<span id="view-ui-zoom-val">100%</span>)</span><kbd>Ctrl+Shift+0</kbd></button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="btn-appearance" class="menu-item"><span>Editor Appearance...</span></button>
+            <div class="submenu">
+              <button type="button" class="menu-item submenu-trigger" aria-haspopup="menu"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Editor Zoom (<span id="view-zoom-val">16px</span>)</span><span class="submenu-caret" aria-hidden="true">&#9656;</span></button>
+              <div class="submenu-menu">
+                <button type="button" id="btn-zoom-in" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Zoom In</span><kbd>Ctrl+=</kbd></button>
+                <button type="button" id="btn-zoom-out" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Zoom Out</span><kbd>Ctrl+-</kbd></button>
+                <button type="button" id="btn-zoom-reset" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span><span class="menu-label">Reset Zoom</span><kbd>Ctrl+0</kbd></button>
+              </div>
+            </div>
+            <div class="submenu">
+              <button type="button" class="menu-item submenu-trigger" aria-haspopup="menu"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Interface Zoom (<span id="view-ui-zoom-val">100%</span>)</span><span class="submenu-caret" aria-hidden="true">&#9656;</span></button>
+              <div class="submenu-menu">
+                <button type="button" id="btn-ui-zoom-in" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Zoom In</span><kbd>Ctrl+Shift+=</kbd></button>
+                <button type="button" id="btn-ui-zoom-out" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span><span class="menu-label">Zoom Out</span><kbd>Ctrl+Shift+-</kbd></button>
+                <button type="button" id="btn-ui-zoom-reset" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span><span class="menu-label">Reset Zoom</span><kbd>Ctrl+Shift+0</kbd></button>
+              </div>
+            </div>
           </div>
         </div>
-
-        <button type="button" class="menu-trigger" id="btn-emergency-source" title="Inspect, copy, download, or recover raw .qmd source">Quarto Source</button>
+        <div class="dropdown menu-dropdown">
+          <button type="button" id="btn-app-menu" class="panel-toggle menu-button" title="Advanced" aria-label="Advanced menu" aria-haspopup="menu">&#8943;</button>
+          <div class="dropdown-menu hidden" id="app-menu" role="menu">
+            <button type="button" id="btn-emergency-source" class="menu-item" title="Inspect, copy, download, or recover raw .qmd source"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></span><span class="menu-label">View Raw Source...</span></button>
+            <div class="dropdown-divider"></div>
+            <button type="button" id="btn-stop" class="menu-item menu-danger"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg></span><span class="menu-label">Stop Server</span></button>
+          </div>
+        </div>
+        <span class="menubar-sep" aria-hidden="true"></span>
+        <button type="button" id="btn-workspace-toggle" class="panel-toggle" title="Show/hide workspace files (Ctrl+O)">&#9646; Files</button>
+        <button type="button" id="btn-outline-toggle" class="panel-toggle" title="Show document outline">&#9776; Outline</button>
+        <button type="button" id="btn-meta" class="panel-toggle" title="Edit document metadata (YAML)">&#9881; Metadata</button>
       </div>
 
       <div class="menubar-center">
-        <span id="doc-title">Quarto Paper Studio</span>
         <div class="mode-segmented" role="group" aria-label="Layout Mode">
           <button type="button" class="mode-seg-btn" data-mode="edit" title="Editor Only (Ctrl+\)">Edit</button>
           <button type="button" class="mode-seg-btn" data-mode="split" title="Split View (Ctrl+\)">Split</button>
@@ -61,35 +74,27 @@
       </div>
 
       <div class="menubar-right">
-        <span id="status-text">Loading...</span>
-        <span id="preview-badge" class="preview-badge hidden" title="HTML preview status"></span>
+        <button type="button" id="btn-save" data-state="neutral" disabled>Save<span class="btn-status-dot" id="save-status-dot" aria-hidden="true"></span></button>
         <div class="render-split dropdown">
-          <button type="button" id="btn-render" class="toolbar-btn" title="Render HTML Preview (Ctrl+Shift+K)" disabled>Render</button>
+          <button type="button" id="btn-render" class="toolbar-btn" data-state="neutral" title="Render HTML Preview (Ctrl+Shift+K)" disabled><span class="btn-label">Render</span><span class="btn-status-dot" id="render-status-dot" aria-hidden="true"></span></button>
           <button type="button" id="btn-render-menu" class="toolbar-btn render-caret" title="Render Options" aria-label="Render Options">&#9662;</button>
-          <div class="dropdown-menu dropdown-menu-right hidden" id="render-menu" style="min-width: 210px;">
-            <button type="button" id="btn-auto-render">Auto-Render on Save: Off</button>
+          <div class="dropdown-menu dropdown-menu-right hidden" id="render-menu" style="min-width: 230px;">
+            <button type="button" id="btn-auto-render" class="menu-item"><span class="menu-check" id="auto-render-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span><span class="menu-label">Auto-Render on Save</span></button>
             <div class="dropdown-divider"></div>
             <div class="dropdown-label">YAML Output Formats</div>
             <div id="render-yaml-formats"></div>
             <div class="dropdown-divider"></div>
-            <button type="button" id="btn-render-custom-format">Render Custom Format...</button>
+            <button type="button" id="btn-render-custom-format" class="menu-item"><span class="menu-check"></span><span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg></span><span class="menu-label">Render Custom Format...</span></button>
           </div>
         </div>
-        <button type="button" id="btn-git-panel" class="toolbar-btn" title="Document Revision History (Local Git)">Git</button>
-        <button type="button" id="btn-save" class="primary" disabled>Save</button>
+        <button type="button" id="btn-git-panel" class="toolbar-btn" title="Document Revision History (Local Git)">Git<span id="git-status-dot" class="git-status-dot"></span></button>
+        <span id="status-text" role="status" aria-live="polite" title="Document and preview status" data-state="neutral">Loading…</span>
       </div>
     </nav>
 
     <div id="tab-strip" class="hidden">
       <div id="tab-list" role="tablist" aria-label="Open documents"></div>
       <button type="button" id="btn-new-tab" title="Open a document from the workspace">+</button>
-    </div>
-
-    <div id="format-bar" aria-label="Document Formatting">
-      <div class="toolbar-group" id="toolbar-center"></div>
-      <div class="toolbar-group" id="format-bar-right">
-        <button type="button" id="btn-meta" title="Edit YAML Metadata">Metadata</button>
-      </div>
     </div>
   </header>
 
@@ -114,12 +119,10 @@
 
     <aside id="outline-sidebar" class="hidden">
       <div class="sidebar-tabs" role="tablist" aria-label="Sidebar View">
-        <button type="button" id="tab-sidebar-outline" class="sidebar-tab active" role="tab" aria-selected="true">Outline</button>
-        <button type="button" id="tab-sidebar-files" class="sidebar-tab" role="tab" aria-selected="false">Files</button>
+        <button type="button" id="tab-sidebar-files" class="sidebar-tab active" role="tab" aria-selected="true">Files</button>
         <button type="button" id="btn-sidebar-close" class="sidebar-close-btn" title="Close sidebar (Esc)" aria-label="Close sidebar">×</button>
       </div>
-      <ul id="outline-list"></ul>
-      <div id="files-pane" class="hidden">
+      <div id="files-pane">
         <div class="files-pane-header">
           <span id="files-folder-label" title="Current workspace folder">Workspace</span>
           <button type="button" id="btn-files-new" class="toolbar-btn" title="Create new .qmd file in workspace">+ New</button>
@@ -127,6 +130,7 @@
         <ul id="files-list"></ul>
       </div>
     </aside>
+
 
     <div id="workspace-empty-screen">
       <div class="welcome-card workspace-empty-card">
@@ -145,6 +149,8 @@
       <div id="editor-host"></div>
     </main>
 
+    <div id="floating-toolbar" class="hidden" aria-label="Formatting"></div>
+
     <section id="preview-pane">
       <div id="preview-banner" class="preview-banner hidden">
         <span id="preview-banner-text">Preview is outdated.</span>
@@ -157,6 +163,35 @@
       </div>
       <iframe id="preview-frame" src="about:blank" title="Quarto Preview"></iframe>
     </section>
+
+    <aside id="right-sidebar" class="hidden">
+      <div class="sidebar-tabs" role="tablist" aria-label="Right Sidebar View">
+        <button type="button" id="tab-right-outline" class="sidebar-tab active" role="tab" aria-selected="true">Outline</button>
+        <button type="button" id="tab-right-metadata" class="sidebar-tab" role="tab" aria-selected="false">Metadata</button>
+        <button type="button" id="btn-right-sidebar-close" class="sidebar-close-btn" title="Close sidebar (Esc)" aria-label="Close sidebar">×</button>
+      </div>
+      <div id="right-outline-pane">
+        <ul id="right-outline-list"></ul>
+      </div>
+      <div id="right-metadata-pane" class="hidden">
+        <form id="right-meta-form" class="meta-panel-form">
+          <label>Title <input type="text" name="title" /></label>
+          <label>Subtitle <input type="text" name="subtitle" /></label>
+          <label>Author <input type="text" name="author" /></label>
+          <label>Affiliation <input type="text" name="affiliation" /></label>
+          <label>Abstract <textarea name="abstract" rows="3"></textarea></label>
+          <label>Bibliography <input type="text" name="bibliography" placeholder="references.bib" /></label>
+          <label>CSL Style <input type="text" name="csl" placeholder="apa.csl" /></label>
+          <label class="checkbox-row"><input type="checkbox" name="number-sections" /> Number sections</label>
+          <label class="checkbox-row"><input type="checkbox" name="toc" /> Include Table of Contents</label>
+          <div class="meta-panel-footer" style="margin-top: 14px; display: flex; gap: 8px; justify-content: flex-end;">
+            <button type="button" class="meta-panel-cancel">Cancel</button>
+            <button type="button" class="meta-panel-save primary">Apply &amp; Save</button>
+          </div>
+        </form>
+      </div>
+    </aside>
+
   </div>
 
   <div id="stopped-overlay" class="hidden">
@@ -179,6 +214,7 @@
         <div id="git-repo-status" style="font-size: 13px;"></div>
         <button type="button" id="btn-git-gitignore" class="toolbar-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
       </div>
+      <div id="git-target-label" class="git-target-label"></div>
       <div id="git-progress-status" class="git-progress hidden" aria-live="polite"></div>
       <div id="git-init-panel" class="hidden" style="margin-bottom: 14px;">
         <button type="button" id="btn-git-init">Initialize Git Repository in Document Folder</button>
@@ -194,6 +230,13 @@
         </div>
         <div id="git-changed-files" class="git-changed-files"></div>
         <pre id="git-diff-viewer" class="git-diff-viewer" aria-label="Diff Preview"></pre>
+      </div>
+      <div id="git-deps-section" class="git-deps-section hidden">
+        <div class="git-deps-title">Referenced files with uncommitted changes</div>
+        <ul id="git-deps-list" class="git-deps-list"></ul>
+        <div id="git-deps-missing" class="git-deps-missing hidden"></div>
+        <label class="git-deps-include"><input type="checkbox" id="git-include-deps"> Include these referenced files in this revision</label>
+        <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Milestone for a full project snapshot.</div>
       </div>
       <div id="git-commit-panel" class="hidden" style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
         <input type="text" id="git-commit-note" placeholder="Optional revision or milestone note (timestamp added automatically)" style="flex: 1; min-width: 200px; padding: 6px 8px;" />

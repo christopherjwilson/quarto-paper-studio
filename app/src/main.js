@@ -7,7 +7,6 @@ import { setBibEntriesEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
-import { createMetadataModal } from "./metadata-modal.js";
 import { createAppearanceModal } from "./appearance-modal.js";
 import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice, appDirtyCloseChoice } from "./dialogs.js";
 import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
@@ -97,17 +96,54 @@ function isWithinDir(root, dir) {
   return dir === r || dir.startsWith(r + "/");
 }
 
-const statusEl = document.getElementById("status-text");
-const titleEl = document.getElementById("doc-title");
+const statusTextEl = document.getElementById("status-text");
+// Single status voice: updatePreviewIndicators() owns the persistent composite
+// status ("Unsaved changes", "Saved · Preview outdated", …). Legacy call sites
+// assign `statusEl.textContent = msg`; the shim below turns those into
+// transient announcements in the same element, reverting to the composite.
+let transientStatusUntil = 0;
+let transientStatusMsg = "";
+let transientStatusTimer = null;
+function showStatus(msg) {
+  transientStatusMsg = String(msg ?? "");
+  transientStatusUntil = Date.now() + 3500;
+  if (statusTextEl) {
+    statusTextEl.textContent = transientStatusMsg;
+    const m = transientStatusMsg;
+    statusTextEl.dataset.state =
+      /error|failed/i.test(m) ? "error"
+      : /saving|rendering|uploading|installing|syncing|waiting|exporting|opening|closing/i.test(m) ? "rendering"
+      : /unsaved/i.test(m) ? "dirty"
+      : /outdated|no preview/i.test(m) ? "outdated"
+      : "saved";
+  }
+  if (transientStatusTimer) clearTimeout(transientStatusTimer);
+  transientStatusTimer = setTimeout(() => {
+    transientStatusUntil = 0;
+    transientStatusMsg = "";
+    if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
+  }, 3600);
+}
+const statusEl = {
+  get textContent() { return statusTextEl ? statusTextEl.textContent : ""; },
+  set textContent(v) { showStatus(v); }
+};
+const titleEl = document.getElementById("doc-title"); // null when absent from the top bar; the tab strip carries the filename
+function setDocTitle(name, path) {
+  if (titleEl) {
+    titleEl.textContent = name || "";
+    titleEl.title = path || "";
+  }
+}
 const saveBtn = document.getElementById("btn-save");
 const modeBtn = document.getElementById("btn-mode");
 const previewFrame = document.getElementById("preview-frame");
 const editorHost = document.getElementById("editor-host");
 
 const outline = createOutlineController({
-  sidebarEl: document.getElementById("outline-sidebar"),
-  listEl: document.getElementById("outline-list"),
-  toggleBtn: document.getElementById("btn-outline"),
+  sidebarEl: document.getElementById("right-sidebar"),
+  listEl: document.getElementById("right-outline-list"),
+  toggleBtn: document.createElement("button"), // dummy; tab switching handled by right sidebar UI
   getView: () => view
 });
 
@@ -412,20 +448,8 @@ window.addEventListener("qps:edit-mermaid", (e) => {
   openDiagramDesignerForEditor(e.detail?.pos);
 });
 
-const formatBarRight = document.getElementById("format-bar-right");
-if (formatBarRight && !document.getElementById("btn-present-slides")) {
-  const presentBtn = document.createElement("button");
-  presentBtn.type = "button";
-  presentBtn.id = "btn-present-slides";
-  presentBtn.className = "slide-only-tool";
-  presentBtn.textContent = "Present Full Screen";
-  presentBtn.title = "Open Reveal.js deck in full-screen presentation tab";
-  presentBtn.addEventListener("click", () => slideEditor?.presentFullScreen());
-  formatBarRight.appendChild(presentBtn);
-}
-
 mountFormattingToolbar({
-  container: document.getElementById("toolbar-center"),
+  container: document.getElementById("floating-toolbar"),
   getView: () => view,
   onUploadImage: uploadAndInsertImage,
   onZoteroCite: insertZoteroCayw,
@@ -433,11 +457,27 @@ mountFormattingToolbar({
   onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd)
 });
 
+const slideSlot = document.getElementById("float-slide-slot");
+if (slideSlot && !document.getElementById("btn-present-slides")) {
+  const presentBtn = document.createElement("button");
+  presentBtn.type = "button";
+  presentBtn.id = "btn-present-slides";
+  presentBtn.className = "slide-only-tool float-present-btn";
+  presentBtn.textContent = "Present";
+  presentBtn.title = "Open Reveal.js deck in full-screen presentation tab";
+  presentBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  presentBtn.addEventListener("click", () => slideEditor?.presentFullScreen());
+  slideSlot.appendChild(presentBtn);
+}
+
 const welcomeScreen = document.getElementById("welcome-screen");
 const stoppedOverlay = document.getElementById("stopped-overlay");
+const appMenuBtn = document.getElementById("btn-app-menu"); // Advanced (⋯)
+const appMenu = document.getElementById("app-menu");
 const fileMenuBtn = document.getElementById("btn-file-menu");
 const fileMenu = document.getElementById("file-menu");
-const fileMenuTemplates = document.getElementById("file-menu-templates");
+const viewMenuBtn = document.getElementById("btn-view-menu");
+const viewMenu = document.getElementById("view-menu");
 const welcomeTemplateSelect = document.getElementById("welcome-template-select");
 
 let hasOpenDoc = false;
@@ -499,13 +539,11 @@ function enterNoDocumentState(nextWorkspaceDir = null) {
       workspaceEmptyFolderEl.textContent = folderLabel(workspaceDir);
       workspaceEmptyFolderEl.title = workspaceDir;
     }
-    titleEl.textContent = folderLabel(workspaceDir);
-    titleEl.title = workspaceDir;
+    setDocTitle(folderLabel(workspaceDir), workspaceDir);
     statusEl.textContent = "No file open";
   } else {
     welcomeScreen.classList.remove("hidden");
-    titleEl.textContent = "Quarto Paper Studio";
-    titleEl.title = "";
+    setDocTitle("Quarto Paper Studio", "");
     statusEl.textContent = "No file open";
   }
 
@@ -521,6 +559,11 @@ function enterNoDocumentState(nextWorkspaceDir = null) {
   refreshBibEntries();
   if (typeof window.__qpsRefreshFiles === "function") window.__qpsRefreshFiles();
   if (retained && typeof window.__qpsOpenFilesSidebar === "function") window.__qpsOpenFilesSidebar();
+  try {
+    if (typeof isGitPanelOpen === "function" && isGitPanelOpen() && typeof refreshGitHistoryModal === "function") {
+      refreshGitHistoryModal();
+    }
+  } catch {}
 }
 
 let docLoadSeq = 0;
@@ -543,6 +586,9 @@ function handleEditorDocChange(tabId, current) {
     const dirty = current !== tab.savedContent;
     saveBtn.disabled = !dirty;
     statusEl.textContent = dirty ? "Unsaved changes" : "Saved";
+    // Cheap banner-only update while editing; the diff itself refreshes
+    // on save/activate/open, not per keystroke.
+    if (typeof updateGitUnsavedBanner === "function") updateGitUnsavedBanner(tab);
   }
   renderTabs();
 }
@@ -612,8 +658,11 @@ async function activateTab(tabId, opts = {}) {
   const emptyScreen = document.getElementById("workspace-empty-screen");
   if (emptyScreen) emptyScreen.classList.add("hidden");
 
-  titleEl.textContent = (target.path || "").split("/").pop() || "Quarto Paper Studio";
-  titleEl.title = target.path || "";
+  // Refresh git status dot for the newly active document
+  refreshGitStatusDot();
+  startGitStatusDotTimer();
+
+  setDocTitle((target.path || "").split("/").pop() || "Quarto Paper Studio", target.path || "");
 
   if (view && target.state) {
     view.setState(target.state);
@@ -650,6 +699,12 @@ async function activateTab(tabId, opts = {}) {
   if (typeof preloadExistingPreviewInBackground === "function") {
     preloadExistingPreviewInBackground(seq);
   }
+  // The Git popover follows the active document: refresh it in place.
+  try {
+    if (typeof isGitPanelOpen === "function" && isGitPanelOpen() && typeof refreshGitHistoryModal === "function") {
+      refreshGitHistoryModal();
+    }
+  } catch {}
   return target;
 }
 
@@ -705,6 +760,7 @@ async function closeAllTabsForWorkspaceSwitch() {
   activeTabId = null;
   slideOwnerTabId = null;
   hasOpenDoc = false;
+  stopGitStatusDotTimer();
   return true;
 }
 
@@ -877,10 +933,11 @@ function renderTabs() {
 
     list.appendChild(el);
   }
+  if (typeof window.__qpsSyncFloatingToolbar === "function") window.__qpsSyncFloatingToolbar();
 }
 
 async function closeTabById(tabId) {
-  fileMenu?.classList.add("hidden");
+  closeAllMenus();
   const tab = findTab(tabId);
   if (!tab) return false;
 
@@ -958,7 +1015,7 @@ async function closeActiveTab() {
 }
 
 async function closeWorkspaceFolder() {
-  fileMenu.classList.add("hidden");
+  closeAllMenus();
   if (!workspaceDir || hasOpenDoc) return;
   const ok = await appConfirm({
     title: "Close Workspace Folder",
@@ -985,7 +1042,7 @@ async function closeWorkspaceFolder() {
 }
 
 async function handleFileAction(endpoint, payload = {}) {
-  fileMenu.classList.add("hidden");
+  closeAllMenus();
 
   statusEl.textContent = "Waiting for file dialog...";
   try {
@@ -1026,19 +1083,10 @@ async function loadTemplatesList() {
           format: ""
         }));
 
-    if (fileMenuTemplates) fileMenuTemplates.innerHTML = "";
     if (welcomeTemplateSelect) welcomeTemplateSelect.innerHTML = "";
 
     for (const item of cachedTemplateItems) {
       const tpl = item.file;
-      if (fileMenuTemplates) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = item.title || tpl.replace(/\.qmd$/, "");
-        btn.addEventListener("click", () => handleFileAction("/file/new-template", { template: tpl }));
-        fileMenuTemplates.appendChild(btn);
-      }
-
       if (welcomeTemplateSelect) {
         const opt = document.createElement("option");
         opt.value = tpl;
@@ -1060,37 +1108,39 @@ document.getElementById("btn-new-from-template")?.addEventListener("click", asyn
   }
 });
 
-const viewMenuBtn = document.getElementById("btn-view-menu");
-const viewMenu = document.getElementById("view-menu");
-
 function closeAllMenus() {
-  fileMenu.classList.add("hidden");
+  if (fileMenu) fileMenu.classList.add("hidden");
   if (viewMenu) viewMenu.classList.add("hidden");
+  if (appMenu) appMenu.classList.add("hidden");
   const rMenu = document.getElementById("render-menu");
   if (rMenu) rMenu.classList.add("hidden");
 }
 
-fileMenuBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  const isHidden = fileMenu.classList.contains("hidden");
-  closeAllMenus();
-  if (isHidden) {
-    const closeDocBtn = document.getElementById("btn-close-doc");
-    const closeWorkspaceBtn = document.getElementById("btn-close-workspace");
-    if (closeDocBtn) closeDocBtn.disabled = !hasOpenDoc;
-    if (closeWorkspaceBtn) closeWorkspaceBtn.disabled = !hasWorkspace() || hasOpenDoc;
-    fileMenu.classList.remove("hidden");
-  }
-});
-
-if (viewMenuBtn && viewMenu) {
-  viewMenuBtn.addEventListener("click", (e) => {
+function toggleMenu(btn, menu, onOpen) {
+  btn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    const isHidden = viewMenu.classList.contains("hidden");
+    if (!menu) return;
+    const isHidden = menu.classList.contains("hidden");
     closeAllMenus();
-    if (isHidden) viewMenu.classList.remove("hidden");
+    if (isHidden) {
+      if (onOpen) onOpen();
+      menu.classList.remove("hidden");
+    }
   });
 }
+
+toggleMenu(fileMenuBtn, fileMenu, () => {
+  const closeDocBtn = document.getElementById("btn-close-doc");
+  const closeWorkspaceBtn = document.getElementById("btn-close-workspace");
+  if (closeDocBtn) closeDocBtn.disabled = !hasOpenDoc;
+  if (closeDocBtn) closeDocBtn.title = hasOpenDoc ? "" : "No document is open";
+  if (closeWorkspaceBtn) closeWorkspaceBtn.disabled = !hasWorkspace() || hasOpenDoc;
+  if (closeWorkspaceBtn) closeWorkspaceBtn.title = hasOpenDoc
+    ? "Close the current document first"
+    : !hasWorkspace() ? "No workspace folder is open" : "";
+});
+toggleMenu(viewMenuBtn, viewMenu);
+toggleMenu(appMenuBtn, appMenu);
 
 document.addEventListener("click", closeAllMenus);
 
@@ -1159,6 +1209,9 @@ async function init() {
     const outlineListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) outline.render();
       else if (update.selectionSet) outline.highlightActive();
+      if ((update.selectionSet || update.docChanged) && typeof window.__qpsSyncFloatingToolbar === "function") {
+        requestAnimationFrame(() => window.__qpsSyncFloatingToolbar());
+      }
     });
 
     const imageDropPasteHandler = EditorView.domEventHandlers({
@@ -1226,7 +1279,7 @@ function syncFullscreenUi() {
   const active = Boolean(document.fullscreenElement);
   document.body.classList.toggle("editor-fullscreen", active);
   if (fullscreenBtn) {
-    const labelSpan = fullscreenBtn.querySelector("span") || fullscreenBtn;
+    const labelSpan = fullscreenBtn.querySelector(".menu-label") || fullscreenBtn;
     labelSpan.textContent = active ? "Exit Full Screen" : "Full Screen";
   }
   if (view) {
@@ -1299,27 +1352,37 @@ const pdfBtn = document.getElementById("btn-pdf");
 const docxBtn = document.getElementById("btn-docx");
 const stopBtn = document.getElementById("btn-stop");
 
-let metaModalTabId = null;
-const metaModal = createMetadataModal({
-  async onSave(updates) {
-    const tab = findTab(metaModalTabId) || activeTab();
-    if (!tab) return;
-    const current = getTabText(tab);
-    const parts = splitFrontmatter(current);
-    const nextFm = updateYamlFields(parts.frontmatter, updates);
-    const nextDoc = joinFrontmatter(nextFm, parts.body);
-    replaceTabContent(tab, nextDoc);
-    await saveTabById(tab.id);
-  }
-});
+// Right sidebar metadata panel state
+let rightMetaTabId = null;
 
 metaBtn.addEventListener("click", () => {
   const tab = activeTab();
   if (!view || !tab) return;
-  metaModalTabId = tab.id;
+  const rightSidebarEl = document.getElementById("right-sidebar");
+  const rightVisible = rightSidebarEl && !rightSidebarEl.classList.contains("hidden");
+  const isMetaActive = document.getElementById("tab-right-metadata")?.classList.contains("active");
+  if (rightVisible && isMetaActive) {
+    if (typeof window.__qpsCloseRightSidebar === "function") window.__qpsCloseRightSidebar();
+    else {
+      rightSidebarEl.classList.add("hidden");
+      metaBtn.classList.remove("is-active");
+    }
+    return;
+  }
+  rightMetaTabId = tab.id;
+  if (typeof window.__qpsOpenRightSidebarToTab === "function") {
+    window.__qpsOpenRightSidebarToTab("metadata");
+  } else {
+    rightSidebarEl?.classList.remove("hidden");
+  }
   const parts = splitFrontmatter(getTabText(tab));
-  metaModal.open(parseYamlFields(parts.frontmatter));
+  if (typeof window.__qpsPopulateRightMetaForm === "function") {
+    window.__qpsPopulateRightMetaForm(parseYamlFields(parts.frontmatter));
+  }
 });
+
+// Single Metadata entry point: the in-page YAML disclosure calls this.
+window.__qpsOpenMetadata = () => metaBtn.click();
 
 async function exportDoc(format) {
   const tab = activeTab();
@@ -1364,7 +1427,6 @@ document.getElementById("btn-appearance").addEventListener("click", () => {
 init();
 
 
-const gitHistoryBtn = document.getElementById("btn-git-history");
 const gitModal = document.getElementById("git-history-modal");
 const gitCloseBtn = document.getElementById("btn-close-git-history");
 const gitStatusEl = document.getElementById("git-repo-status");
@@ -1373,9 +1435,95 @@ const gitInitBtn = document.getElementById("btn-git-init");
 const gitCommitPanel = document.getElementById("git-commit-panel");
 const gitCommitNote = document.getElementById("git-commit-note");
 const gitCommitBtn = document.getElementById("btn-git-commit");
+const gitMilestoneBtn = document.getElementById("btn-git-milestone");
 const gitCommitList = document.getElementById("git-commit-list");
+const gitTargetLabelEl = document.getElementById("git-target-label");
+const gitDepsSectionEl = document.getElementById("git-deps-section");
+const gitDepsListEl = document.getElementById("git-deps-list");
+const gitDepsMissingEl = document.getElementById("git-deps-missing");
+const gitIncludeDepsEl = document.getElementById("git-include-deps");
 
-let selectedGitDiffFile = null;
+// The popover always describes the ACTIVE document tab (it refreshes on
+// tab switch while open). Per-document UI state is keyed by tab path, and
+// sequence counters drop stale async responses after a switch.
+let gitDiffRefreshSeq = 0;
+let gitHistoryRefreshSeq = 0;
+let gitDepsRefreshSeq = 0;
+let lastGitRefreshTabPath = null;
+let gitOpInFlight = false;
+let gitIdentityOk = true;
+const selectedGitDiffFileByPath = new Map();
+const gitHistoryScopeByPath = new Map();
+
+function isGitPanelOpen() {
+  const panel = document.getElementById("git-history-modal");
+  if (!panel) return false;
+  return !panel.classList.contains("hidden") && panel.style.display !== "none";
+}
+
+function updateGitUnsavedBanner(tabArg) {
+  const banner = document.getElementById("git-unsaved-banner");
+  if (!banner) return;
+  const tab = tabArg || activeTab();
+  banner.classList.toggle("hidden", !(tab && isTabDirty(tab)));
+}
+
+function currentGitScope(tabPath) {
+  return gitHistoryScopeByPath.get(tabPath) || "file";
+}
+
+function setCurrentGitScope(tabPath, scope) {
+  if (tabPath) gitHistoryScopeByPath.set(tabPath, scope);
+}
+
+function syncGitButtons() {
+  const disabled = gitOpInFlight || !gitIdentityOk;
+  for (const btn of [gitCommitBtn, gitMilestoneBtn, gitInitBtn, document.getElementById("btn-git-gitignore")]) {
+    if (btn) btn.disabled = disabled;
+  }
+}
+
+// Lightweight git status dot on the Git button: none/gray = no repo,
+// green = clean repo, amber = uncommitted changes.
+let gitStatusDotTimer = null;
+function stopGitStatusDotTimer() {
+  if (gitStatusDotTimer) { clearInterval(gitStatusDotTimer); gitStatusDotTimer = null; }
+}
+async function refreshGitStatusDot() {
+  const dot = document.getElementById("git-status-dot");
+  if (!dot) return;
+  const tab = activeTab();
+  const tabPath = tab ? tab.path : null;
+  if (!tabPath) {
+    dot.className = "git-status-dot is-none";
+    stopGitStatusDotTimer();
+    return;
+  }
+  try {
+    const stRes = await fetch(`${API_BASE}/git/status?path=${encodeURIComponent(tabPath)}`, { cache: "no-store" });
+    const st = await stRes.json();
+    if (!st.isRepo) {
+      dot.className = "git-status-dot is-none";
+      return;
+    }
+    // Check working tree for uncommitted changes
+    const diffRes = await fetch(`${API_BASE}/git/diff?path=${encodeURIComponent(tabPath)}`, { cache: "no-store" });
+    const diff = await diffRes.json();
+    const hasChanges = Boolean(diff.changedFiles && diff.changedFiles.length > 0);
+    dot.className = "git-status-dot " + (hasChanges ? "is-dirty" : "is-clean");
+  } catch {
+    dot.className = "git-status-dot is-none";
+  }
+}
+function startGitStatusDotTimer() {
+  stopGitStatusDotTimer();
+  gitStatusDotTimer = setInterval(refreshGitStatusDot, 5000);
+}
+
+function setGitOperationInFlight(inFlight) {
+  gitOpInFlight = inFlight;
+  syncGitButtons();
+}
 
 function renderDiffLines(container, diffText, targetRelFile) {
   container.innerHTML = "";
@@ -1408,35 +1556,41 @@ function renderDiffLines(container, diffText, targetRelFile) {
 
 async function refreshGitDiffPreview(overrideFile = null) {
   const diffSection = document.getElementById("git-diff-section");
-  const unsavedBanner = document.getElementById("git-unsaved-banner");
   const changedFilesEl = document.getElementById("git-changed-files");
   const diffViewerEl = document.getElementById("git-diff-viewer");
   const targetLabelEl = document.getElementById("git-diff-target-label");
   if (!diffSection || !changedFilesEl || !diffViewerEl) return;
 
-  const gitTab = findTab(gitModalTabId) || activeTab();
-  const isDirty = Boolean(gitTab && isTabDirty(gitTab));
-  if (unsavedBanner) {
-    unsavedBanner.classList.toggle("hidden", !isDirty);
+  const gitTab = activeTab();
+  if (!gitTab) {
+    diffSection.classList.add("hidden");
+    return;
   }
+  const tabPath = gitTab.path;
+  const seq = ++gitDiffRefreshSeq;
+  updateGitUnsavedBanner(gitTab);
 
   try {
-    const fileParam = overrideFile || selectedGitDiffFile;
+    const fileParam = overrideFile || selectedGitDiffFileByPath.get(tabPath) || null;
     const params = new URLSearchParams();
-    if (gitTab) params.set("path", gitTab.path);
+    params.set("path", tabPath);
     if (fileParam) params.set("file", fileParam);
-    const qs = params.toString() ? `?${params.toString()}` : "";
+    const qs = `?${params.toString()}`;
     const res = await fetch(`${API_BASE}/git/diff${qs}`, { cache: "no-store" });
     const data = await res.json();
+    if (seq !== gitDiffRefreshSeq || activeTab()?.path !== tabPath) return;
+    updateGitUnsavedBanner(gitTab);
     if (!res.ok || !data.isRepo) {
       diffSection.classList.add("hidden");
       return;
     }
 
     diffSection.classList.remove("hidden");
-    selectedGitDiffFile = data.targetRelFile || data.activeRelFile || null;
+    const selected = data.targetRelFile || data.activeRelFile || null;
+    if (selected) selectedGitDiffFileByPath.set(tabPath, selected);
+    else selectedGitDiffFileByPath.delete(tabPath);
     if (targetLabelEl) {
-      targetLabelEl.textContent = selectedGitDiffFile || "";
+      targetLabelEl.textContent = selected || "";
     }
 
     changedFilesEl.innerHTML = "";
@@ -1444,7 +1598,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
     for (const f of files) {
       const pill = document.createElement("button");
       pill.type = "button";
-      pill.className = "git-file-pill" + (f.relPath === selectedGitDiffFile ? " active" : "");
+      pill.className = "git-file-pill" + (f.relPath === selected ? " active" : "");
       pill.title = `${f.label}: ${f.relPath}`;
 
       const badge = document.createElement("span");
@@ -1452,47 +1606,144 @@ async function refreshGitDiffPreview(overrideFile = null) {
       badge.textContent = f.code;
 
       const name = document.createElement("span");
-      name.textContent = f.relPath;
+      name.textContent = f.projectRelPath || f.relPath;
 
       pill.appendChild(badge);
       pill.appendChild(name);
       pill.addEventListener("click", () => {
-        selectedGitDiffFile = f.relPath;
+        selectedGitDiffFileByPath.set(tabPath, f.relPath);
         refreshGitDiffPreview(f.relPath);
       });
       changedFilesEl.appendChild(pill);
     }
 
-    renderDiffLines(diffViewerEl, data.diffText, selectedGitDiffFile);
+    renderDiffLines(diffViewerEl, data.diffText, selected);
   } catch (err) {
+    if (seq !== gitDiffRefreshSeq) return;
     diffSection.classList.remove("hidden");
     diffViewerEl.textContent = `Could not load diff: ${err.message}`;
   }
 }
 
-let activeGitHistoryScope = "file";
+async function refreshGitDependencies() {
+  if (!gitDepsSectionEl) return;
+  const gitTab = activeTab();
+  if (!gitTab) {
+    gitDepsSectionEl.classList.add("hidden");
+    return;
+  }
+  const tabPath = gitTab.path;
+  const seq = ++gitDepsRefreshSeq;
+  try {
+    const res = await fetch(`${API_BASE}/git/dependencies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tabPath, content: getTabText(gitTab) })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (seq !== gitDepsRefreshSeq || activeTab()?.path !== tabPath) return;
+    if (!res.ok || !data.isRepo) {
+      gitDepsSectionEl.classList.add("hidden");
+      return;
+    }
+    const deps = data.dependencies || [];
+    const missing = data.missing || [];
+    if (!deps.length && !missing.length) {
+      gitDepsSectionEl.classList.add("hidden");
+      return;
+    }
+    if (gitDepsListEl) {
+      gitDepsListEl.innerHTML = "";
+      for (const d of deps) {
+        const li = document.createElement("li");
+        li.textContent = `${d.label}: ${d.projectRelPath || d.relPath}`;
+        gitDepsListEl.appendChild(li);
+      }
+      gitDepsListEl.classList.toggle("hidden", !deps.length);
+    }
+    if (gitDepsMissingEl) {
+      gitDepsMissingEl.textContent = missing.length
+        ? `Referenced but missing on disk: ${missing.map((m) => m.projectRelPath || m.relPath).join(", ")}`
+        : "";
+      gitDepsMissingEl.classList.toggle("hidden", !missing.length);
+    }
+    gitDepsSectionEl.classList.remove("hidden");
+  } catch {
+    if (seq === gitDepsRefreshSeq) gitDepsSectionEl.classList.add("hidden");
+  }
+}
 
-function syncGitHistoryTabUI() {
+function syncGitHistoryTabUI(scopeArg = null) {
+  const tab = activeTab();
+  const scope = scopeArg || (tab ? currentGitScope(tab.path) : "file");
   const tabFile = document.getElementById("btn-git-tab-file");
   const tabProject = document.getElementById("btn-git-tab-project");
   if (tabFile) {
-    const isFile = activeGitHistoryScope === "file";
+    const isFile = scope === "file";
     tabFile.classList.toggle("active", isFile);
     tabFile.style.fontWeight = isFile ? "600" : "400";
   }
   if (tabProject) {
-    const isProj = activeGitHistoryScope === "project";
+    const isProj = scope === "project";
     tabProject.classList.toggle("active", isProj);
     tabProject.style.fontWeight = isProj ? "600" : "400";
   }
 }
 
-let gitModalTabId = null;
+async function restoreGitRevision(c, sourceTabId) {
+  const curTab = findTab(sourceTabId);
+  if (!curTab || !activeTab() || activeTab().id !== sourceTabId) {
+    await refreshGitHistoryModal();
+    return;
+  }
+  if (isTabDirty(curTab)) {
+    const ok = await appConfirm({
+      title: "Restore Revision",
+      message: `"${curTab.path.split("/").pop()}" has unsaved changes. Restoring this revision will replace them. Continue?`,
+      confirmLabel: "Restore",
+      danger: true
+    });
+    if (!ok) return;
+  }
+  const rRes = await fetch(`${API_BASE}/git/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hash: c.hash, path: curTab.path })
+  });
+  const rData = await rRes.json().catch(() => ({}));
+  if (!rRes.ok || !rData.ok) {
+    await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
+    return;
+  }
+  replaceTabContent(curTab, rData.content);
+  renderTabs();
+  gitModal?.classList.add("hidden");
+  if (gitModal) gitModal.style.display = "none";
+}
 
 async function refreshGitHistoryModal(skipDiffRefresh = false) {
   if (!gitStatusEl || !gitCommitList) return;
+  const seq = ++gitHistoryRefreshSeq;
   const gitTab = activeTab();
-  gitModalTabId = gitTab ? gitTab.id : null;
+  const tabPath = gitTab ? gitTab.path : null;
+  const isStale = () => seq !== gitHistoryRefreshSeq || activeTab()?.path !== tabPath;
+
+  if (tabPath !== lastGitRefreshTabPath) {
+    lastGitRefreshTabPath = tabPath;
+    const prog = document.getElementById("git-progress-status");
+    if (prog) {
+      prog.textContent = "";
+      prog.classList.add("hidden");
+    }
+    if (gitIncludeDepsEl) gitIncludeDepsEl.checked = false;
+  }
+
+  if (gitTargetLabelEl) {
+    gitTargetLabelEl.textContent = gitTab
+      ? `${gitTab.path.split("/").pop()} — ${gitTab.projectDir || deriveWorkspaceDir(gitTab.path)}`
+      : "No document open";
+  }
+
   gitStatusEl.textContent = "Checking repository status...";
   gitCommitList.innerHTML = "";
   const diffSection = document.getElementById("git-diff-section");
@@ -1503,11 +1754,14 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     gitCommitPanel?.classList.add("hidden");
     document.getElementById("btn-git-gitignore")?.classList.add("hidden");
     tabsEl?.classList.add("hidden");
+    diffSection?.classList.add("hidden");
+    gitDepsSectionEl?.classList.add("hidden");
     return;
   }
   try {
-    const stRes = await fetch(`${API_BASE}/git/status?path=${encodeURIComponent(gitTab.path)}`, { cache: "no-store" });
+    const stRes = await fetch(`${API_BASE}/git/status?path=${encodeURIComponent(tabPath)}`, { cache: "no-store" });
     const st = await stRes.json();
+    if (isStale()) return;
     const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
     if (!st.hasDoc) {
       gitStatusEl.textContent = "Open or create a .qmd document first.";
@@ -1515,6 +1769,8 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       gitCommitPanel?.classList.add("hidden");
       gitIgnoreBtn?.classList.add("hidden");
       tabsEl?.classList.add("hidden");
+      diffSection?.classList.add("hidden");
+      gitDepsSectionEl?.classList.add("hidden");
       return;
     }
     if (!st.isRepo) {
@@ -1524,27 +1780,38 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       gitIgnoreBtn?.classList.add("hidden");
       tabsEl?.classList.add("hidden");
       diffSection?.classList.add("hidden");
+      gitDepsSectionEl?.classList.add("hidden");
+      gitIdentityOk = true;
+      syncGitButtons();
       gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
       return;
     }
-    gitStatusEl.textContent = `Git repository detected: ${st.repoRoot}`;
+    gitIdentityOk = st.hasIdentity !== false;
+    syncGitButtons();
+    gitStatusEl.textContent = gitIdentityOk
+      ? `Git repository detected: ${st.repoRoot}`
+      : `Git repository detected: ${st.repoRoot} — Git identity (user.name/user.email) is not configured; commits are disabled.`;
     gitInitPanel?.classList.add("hidden");
     gitCommitPanel?.classList.remove("hidden");
     gitIgnoreBtn?.classList.remove("hidden");
     tabsEl?.classList.remove("hidden");
-    syncGitHistoryTabUI();
+    const scope = currentGitScope(tabPath);
+    syncGitHistoryTabUI(scope);
 
     if (!skipDiffRefresh) {
-      selectedGitDiffFile = null;
       await refreshGitDiffPreview();
+      if (isStale()) return;
     }
+    await refreshGitDependencies();
+    if (isStale()) return;
 
-    const histRes = await fetch(`${API_BASE}/git/history?scope=${encodeURIComponent(activeGitHistoryScope)}&path=${encodeURIComponent(gitTab.path)}`, { cache: "no-store" });
+    const histRes = await fetch(`${API_BASE}/git/history?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(tabPath)}`, { cache: "no-store" });
     const hist = await histRes.json();
+    if (isStale()) return;
     const commits = hist.commits || [];
     if (!commits.length) {
-      gitCommitList.textContent = activeGitHistoryScope === "project"
-        ? "No commits recorded yet in this repository."
+      gitCommitList.textContent = scope === "project"
+        ? "No commits recorded yet in this project."
         : "No commits recorded yet for this document.";
       return;
     }
@@ -1562,25 +1829,12 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       info.appendChild(meta);
       row.appendChild(info);
 
-      if (activeGitHistoryScope === "file") {
-        const restoreBtn = document.createElement("button");
-        restoreBtn.type = "button";
-        restoreBtn.textContent = "Restore";
-        restoreBtn.addEventListener("click", async () => {
-          const rRes = await fetch(`${API_BASE}/git/restore`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ hash: c.hash, path: gitTab.path })
-          });
-          const rData = await rRes.json();
-          if (!rRes.ok || !rData.ok) {
-            await appAlert({ title: "Git Restore Failed", message: `Could not restore revision: ${rData.error || "Unknown error"}` });
-            return;
-          }
-          replaceTabContent(gitTab, rData.content);
-          renderTabs();
-          gitModal?.classList.add("hidden");
-        });
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.textContent = "Restore";
+      restoreBtn.addEventListener("click", () => restoreGitRevision(c, gitTab.id));
+
+      if (scope === "file") {
         row.appendChild(restoreBtn);
       } else {
         const badge = document.createElement("span");
@@ -1591,110 +1845,157 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
         badge.style.border = "1px solid var(--border, #d0d7de)";
         badge.style.color = c.isMilestone ? "var(--accent, #0969da)" : "var(--muted, #57606a)";
         badge.style.whiteSpace = "nowrap";
-        row.appendChild(badge);
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "6px";
+        actions.style.alignItems = "center";
+        actions.appendChild(badge);
+        actions.appendChild(restoreBtn);
+        row.appendChild(actions);
       }
 
       gitCommitList.appendChild(row);
     }
   } catch (err) {
+    if (isStale()) return;
     gitStatusEl.textContent = `Error checking Git status: ${err.message}`;
   }
 }
 
-if (gitHistoryBtn && gitModal) {
-  gitHistoryBtn.addEventListener("click", () => {
-    gitModal.classList.remove("hidden");
-    refreshGitHistoryModal();
-  });
-}
-
 if (gitCloseBtn && gitModal) {
-  gitCloseBtn.addEventListener("click", () => gitModal.classList.add("hidden"));
+  gitCloseBtn.addEventListener("click", () => {
+    gitModal.classList.add("hidden");
+    gitModal.style.display = "none";
+  });
 }
 
 if (gitInitBtn) {
   gitInitBtn.addEventListener("click", async () => {
-    const gitTab = findTab(gitModalTabId) || activeTab();
-    const res = await fetch(`${API_BASE}/git/init`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: gitTab ? gitTab.path : undefined })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      await appAlert({ title: "Git Init Failed", message: `Could not initialize Git repository: ${data.error || "Unknown error"}` });
-      return;
+    const gitTab = activeTab();
+    if (!gitTab || gitOpInFlight) return;
+    setGitOperationInFlight(true);
+    try {
+      const res = await fetch(`${API_BASE}/git/init`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: gitTab.path })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        await appAlert({ title: "Git Init Failed", message: `Could not initialize Git repository: ${data.error || "Unknown error"}` });
+        return;
+      }
+      await refreshGitHistoryModal();
+    } finally {
+      setGitOperationInFlight(false);
     }
-    await refreshGitHistoryModal();
   });
 }
 
 const gitIgnoreBtnEl = document.getElementById("btn-git-gitignore");
 if (gitIgnoreBtnEl) {
   gitIgnoreBtnEl.addEventListener("click", async () => {
-    const gitTab = findTab(gitModalTabId) || activeTab();
-    const res = await fetch(`${API_BASE}/git/gitignore`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: gitTab ? gitTab.path : undefined })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      await appAlert({ title: "Update .gitignore Failed", message: `Could not update .gitignore: ${data.error || "Unknown error"}` });
-      return;
+    const gitTab = activeTab();
+    if (!gitTab || gitOpInFlight) return;
+    setGitOperationInFlight(true);
+    try {
+      const res = await fetch(`${API_BASE}/git/gitignore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: gitTab.path })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        await appAlert({ title: "Update .gitignore Failed", message: `Could not update .gitignore: ${data.error || "Unknown error"}` });
+        return;
+      }
+      const prog = document.getElementById("git-progress-status");
+      if (prog) {
+        prog.textContent = data.addedCount > 0
+          ? `Added ${data.addedCount} Quarto ignore rules to .gitignore.`
+          : ".gitignore already contains all default Quarto rules.";
+        prog.classList.remove("hidden");
+      }
+      await refreshGitHistoryModal();
+    } finally {
+      setGitOperationInFlight(false);
     }
-    const prog = document.getElementById("git-progress-status");
-    if (prog) {
-      prog.textContent = data.addedCount > 0
-        ? `Added ${data.addedCount} Quarto ignore rules to .gitignore.`
-        : ".gitignore already contains all default Quarto rules.";
-      prog.classList.remove("hidden");
-    }
-    await refreshGitHistoryModal();
   });
 }
 
 async function runGitCommit(scope) {
-  const gitTab = findTab(gitModalTabId) || activeTab();
-  if (gitTab && isTabDirty(gitTab)) {
-    await saveTabById(gitTab.id, { skipAutoRender: true });
+  const gitTab = activeTab();
+  if (!gitTab || gitOpInFlight) return;
+  setGitOperationInFlight(true);
+  try {
+    if (scope === "project") {
+      // A milestone must capture every open tab in this project, not
+      // just the active buffer's on-disk state.
+      const projectDir = gitTab.projectDir || deriveWorkspaceDir(gitTab.path);
+      const dirtyProjectTabs = tabs.filter(
+        (t) => isTabDirty(t) && (t.projectDir || deriveWorkspaceDir(t.path)) === projectDir
+      );
+      for (const dirtyTab of dirtyProjectTabs) {
+        const ok = await saveTabById(dirtyTab.id, { skipAutoRender: true });
+        if (!ok) {
+          await appAlert({ title: "Git Commit Failed", message: `Could not save "${dirtyTab.path.split("/").pop()}" before creating the milestone. Nothing was committed.` });
+          return;
+        }
+      }
+    } else if (isTabDirty(gitTab)) {
+      const ok = await saveTabById(gitTab.id, { skipAutoRender: true });
+      if (!ok) {
+        await appAlert({ title: "Git Commit Failed", message: "Could not save the document before committing. Nothing was committed." });
+        return;
+      }
+    }
+    const message = gitCommitNote ? gitCommitNote.value : "";
+    const includeDependencies = scope === "file" && Boolean(gitIncludeDepsEl?.checked);
+    const res = await fetch(`${API_BASE}/git/commit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, scope, includeDependencies, path: gitTab.path })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      await appAlert({ title: "Git Commit Failed", message: `Could not commit ${scope}: ${data.error || "Unknown error"}` });
+      return;
+    }
+    const prog = document.getElementById("git-progress-status");
+    if (prog) {
+      if (data.noChanges) {
+        prog.textContent = scope === "project" ? "No uncommitted project changes to snapshot." : "No uncommitted changes in active document.";
+      } else if (scope === "project") {
+        prog.textContent = `Committed project milestone (${data.commit}, ${data.fileCount ?? "?"} files).`;
+      } else {
+        const depCount = (data.includedDependencies || []).length;
+        prog.textContent = `Committed document revision (${data.commit}, ${data.fileCount ?? "?"} files${depCount ? ` incl. ${depCount} dependencies` : ""}).`;
+      }
+      prog.classList.remove("hidden");
+    }
+    if (!data.noChanges && gitCommitNote) gitCommitNote.value = "";
+    setCurrentGitScope(gitTab.path, scope === "project" ? "project" : "file");
+    await refreshGitHistoryModal();
+  } finally {
+    setGitOperationInFlight(false);
   }
-  const message = gitCommitNote ? gitCommitNote.value : "";
-  const res = await fetch(`${API_BASE}/git/commit`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, scope, path: gitTab ? gitTab.path : undefined })
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    await appAlert({ title: "Git Commit Failed", message: `Could not commit ${scope}: ${data.error || "Unknown error"}` });
-    return;
-  }
-  const prog = document.getElementById("git-progress-status");
-  if (prog) {
-    prog.textContent = data.noChanges
-      ? (scope === "project" ? "No uncommitted project changes to snapshot." : "No uncommitted changes in active document.")
-      : (scope === "project" ? `Committed project milestone (${data.commit}).` : `Committed document revision (${data.commit}).`);
-    prog.classList.remove("hidden");
-  }
-  if (gitCommitNote) gitCommitNote.value = "";
-  activeGitHistoryScope = scope === "project" ? "project" : "file";
-  await refreshGitHistoryModal();
 }
 
 const gitTabFileBtn = document.getElementById("btn-git-tab-file");
 const gitTabProjectBtn = document.getElementById("btn-git-tab-project");
 if (gitTabFileBtn) {
   gitTabFileBtn.addEventListener("click", () => {
-    if (activeGitHistoryScope === "file") return;
-    activeGitHistoryScope = "file";
+    const tab = activeTab();
+    if (!tab || currentGitScope(tab.path) === "file") return;
+    setCurrentGitScope(tab.path, "file");
     refreshGitHistoryModal(true);
   });
 }
 if (gitTabProjectBtn) {
   gitTabProjectBtn.addEventListener("click", () => {
-    if (activeGitHistoryScope === "project") return;
-    activeGitHistoryScope = "project";
+    const tab = activeTab();
+    if (!tab || currentGitScope(tab.path) === "project") return;
+    setCurrentGitScope(tab.path, "project");
     refreshGitHistoryModal(true);
   });
 }
@@ -1703,41 +2004,15 @@ if (gitCommitBtn) {
   gitCommitBtn.addEventListener("click", () => runGitCommit("file"));
 }
 
-const gitMilestoneBtn = document.getElementById("btn-git-milestone");
 if (gitMilestoneBtn) {
   gitMilestoneBtn.addEventListener("click", () => runGitCommit("project"));
 }
 
 document.addEventListener("click", (e) => {
-  const btn = e.target && e.target.closest ? e.target.closest("#btn-outline") : null;
-  if (!btn) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const sidebar = document.getElementById("outline-sidebar");
-  const outlineList = document.getElementById("outline-list");
-  const filesPane = document.getElementById("files-pane");
-  const tabOutline = document.getElementById("tab-sidebar-outline");
-  const tabFiles = document.getElementById("tab-sidebar-files");
-  if (sidebar) {
-    const filesVisible = filesPane && !filesPane.classList.contains("hidden");
-    const sidebarVisible = !sidebar.classList.contains("hidden");
-    if (sidebarVisible && !filesVisible) {
-      sidebar.classList.add("hidden");
-    } else {
-      sidebar.classList.remove("hidden");
-      tabOutline?.classList.add("active");
-      tabOutline?.setAttribute("aria-selected", "true");
-      tabFiles?.classList.remove("active");
-      tabFiles?.setAttribute("aria-selected", "false");
-      outlineList?.classList.remove("hidden");
-      filesPane?.classList.add("hidden");
-      if (typeof outline !== "undefined" && outline && typeof outline.render === "function") {
-        outline.render();
-      }
-    }
-  }
-  document.getElementById("view-menu")?.classList.add("hidden");
-  document.getElementById("file-menu")?.classList.add("hidden");
+  // Note: #btn-outline is now handled directly in the sidebar IIFE
+  // (opens right sidebar Outline tab). This capture handler only
+  // ensures dropdown menus close on outside clicks.
+  closeAllMenus();
 }, true);
 
 // Capture-phase delegated handler for the Git popover
@@ -1765,11 +2040,11 @@ document.addEventListener("click", (e) => {
     return;
   }
 
-  const isCurrentlyHidden = panel.classList.contains("hidden") || panel.style.display === "none" || getComputedStyle(panel).display === "none";
-  panel.classList.toggle("hidden", !isCurrentlyHidden);
-  panel.style.display = isCurrentlyHidden ? "block" : "none";
+  const wasOpen = isGitPanelOpen();
+  panel.classList.toggle("hidden", wasOpen);
+  panel.style.display = wasOpen ? "none" : "block";
 
-  if (isCurrentlyHidden && typeof refreshGitHistoryModal === "function") {
+  if (!wasOpen && typeof refreshGitHistoryModal === "function") {
     refreshGitHistoryModal();
   }
 }, true);
@@ -1790,7 +2065,10 @@ let previewState = {
 
 const renderBtn = document.getElementById("btn-render");
 const autoRenderBtn = document.getElementById("btn-auto-render");
-const previewBadge = document.getElementById("preview-badge");
+const docDirtyDot = document.getElementById("doc-dirty-dot");
+const zenPillEl = document.getElementById("zen-status-pill");
+const zenTextEl = document.getElementById("zen-status-text");
+const zenDotEl = document.getElementById("zen-status-dot");
 const previewBanner = document.getElementById("preview-banner");
 const previewBannerText = document.getElementById("preview-banner-text");
 const bannerRenderBtn = document.getElementById("btn-banner-render");
@@ -1805,7 +2083,11 @@ function isAutoRenderEnabled() {
 
 function syncAutoRenderMenuLabel() {
   if (autoRenderBtn) {
-    autoRenderBtn.textContent = `Auto-Render on Save: ${autoRenderOnSave ? "On" : "Off"}`;
+    const label = autoRenderBtn.querySelector(".menu-label");
+    if (label) label.textContent = "Auto-Render on Save";
+    const check = document.getElementById("auto-render-check");
+    if (check) check.textContent = autoRenderOnSave ? "✓" : "";
+    autoRenderBtn.title = autoRenderOnSave ? "Auto-render is on" : "Auto-render is off";
   }
 }
 
@@ -1814,51 +2096,129 @@ function isEditorDirty() {
   return tab ? isTabDirty(tab) : Boolean(hasOpenDoc && view && view.state.doc.toString() !== savedContent);
 }
 
+// Zen pill renders the same state as the top-bar composite status — no
+// separate mirror of the status text node.
+function syncZenPill(state) {
+  if (!zenPillEl || !zenTextEl) return;
+  zenPillEl.classList.remove("is-dirty", "is-saving", "is-error");
+  const transient = Date.now() < transientStatusUntil ? transientStatusMsg : "";
+  if (transient === "Saving..." || transient === "Rendering...") {
+    zenPillEl.classList.add("is-saving");
+    zenTextEl.textContent = transient;
+    return;
+  }
+  if (state === "error") {
+    zenPillEl.classList.add("is-error");
+    zenTextEl.textContent = "Render failed";
+  } else if (state === "saving") {
+    zenPillEl.classList.add("is-saving");
+    zenTextEl.textContent = "Rendering…";
+  } else if (state === "dirty") {
+    zenPillEl.classList.add("is-dirty");
+    zenTextEl.textContent = "Unsaved";
+  } else {
+    zenTextEl.textContent = "Saved";
+  }
+}
+
 function updatePreviewIndicators() {
   renderBtn?.addEventListener("mousedown", () => slideEditor?.captureSlideRestore());
   if (renderBtn) {
     renderBtn.disabled = !hasOpenDoc || previewState.isRendering || Boolean(renderingTabPath);
-    renderBtn.textContent = previewState.isRendering ? "Rendering..." : "Render";
+    const renderLabel = renderBtn.querySelector(".btn-label");
+    const renderText = previewState.isRendering ? "Rendering..." : "Render";
+    if (renderLabel) renderLabel.textContent = renderText;
+    else renderBtn.textContent = renderText;
   }
   if (bannerRenderBtn) bannerRenderBtn.disabled = previewState.isRendering || Boolean(renderingTabPath);
   if (emptyRenderBtn) emptyRenderBtn.disabled = previewState.isRendering || Boolean(renderingTabPath);
 
   if (!hasOpenDoc) {
-    previewBadge?.classList.add("hidden");
     previewBanner?.classList.add("hidden");
     previewEmpty?.classList.add("hidden");
+    if (renderBtn) renderBtn.dataset.state = "neutral";
+    if (saveBtn) saveBtn.dataset.state = "neutral";
+    docDirtyDot?.classList.add("hidden");
+    if (statusTextEl && Date.now() >= transientStatusUntil) {
+      statusTextEl.textContent = "No file open";
+      statusTextEl.dataset.state = "neutral";
+    }
+    syncZenPill("saved");
     return;
   }
 
   const dirty = isEditorDirty();
   const outdated = dirty || previewState.isOutdated;
   const needsRender = Boolean(outdated && !previewState.isRendering && !previewState.lastError);
+  const isRendering = Boolean(previewState.isRendering || renderingTabPath);
+  const hasError = Boolean(previewState.lastError);
 
   if (renderBtn) {
-    renderBtn.classList.toggle("is-outdated", needsRender);
-    renderBtn.title = needsRender
-      ? "Unrendered changes — click to Render HTML Preview (Ctrl+Shift+K)"
-      : "Render HTML Preview (Ctrl+Shift+K)";
+    // Button colour + indicator dot mirror the preview state; the status
+    // pill beside them spells out the same state in words.
+    //   saved (green dot, neutral button) = preview up to date
+    //   outdated (amber)                  = preview stale / not yet rendered
+    //   rendering (blue) / error (red)
+    renderBtn.dataset.state = isRendering
+      ? "rendering"
+      : hasError
+        ? "error"
+        : outdated || !previewState.htmlExists
+          ? "outdated"
+          : "saved";
+    renderBtn.title = dirty
+      ? "Unsaved changes — Render will save, then render the preview (Ctrl+Shift+K)"
+      : needsRender
+        ? "Preview is out of date — Render HTML Preview (Ctrl+Shift+K)"
+        : isRendering
+          ? "Rendering preview…"
+          : hasError
+            ? "Last render failed — click to re-render"
+            : "Preview is up to date — Render again (Ctrl+Shift+K)";
   }
 
-  if (previewBadge) {
-    previewBadge.className = "preview-badge";
-    if (previewState.isRendering) {
-      previewBadge.textContent = "Rendering...";
-      previewBadge.classList.add("is-rendering");
-    } else if (previewState.lastError) {
-      previewBadge.textContent = "Render failed";
-      previewBadge.classList.add("is-error");
-    } else if (!previewState.htmlExists) {
-      previewBadge.textContent = "No preview";
-    } else if (outdated) {
-      previewBadge.textContent = "Outdated";
-      previewBadge.classList.add("is-outdated");
-    } else {
-      previewBadge.textContent = "Up to date";
-      previewBadge.classList.add("is-current");
-    }
+  // Save mirrors the document state: red while unsaved (button active),
+  // green-dot/neutral once saved (button inactive/disabled).
+  if (saveBtn) {
+    saveBtn.dataset.state = dirty ? "dirty" : "saved";
+    saveBtn.title = dirty ? "Save changes (Ctrl+S)" : "Document saved";
   }
+  docDirtyDot?.classList.toggle("hidden", !dirty);
+
+  // Composite status — the single persistent status voice in the top bar.
+  // Transient announcements (showStatus via the statusEl shim) temporarily
+  // replace this text, then revert here.
+  let composite;
+  let zenState;
+  if (isRendering) {
+    composite = "Rendering preview…";
+    zenState = "saving";
+  } else if (hasError) {
+    composite = "Render failed";
+    zenState = "error";
+  } else if (dirty) {
+    composite = "Unsaved changes";
+    zenState = "dirty";
+  } else if (!previewState.htmlExists) {
+    composite = "Saved · No preview yet";
+    zenState = "saved";
+  } else if (previewState.isOutdated) {
+    composite = "Saved · Preview outdated";
+    zenState = "saved";
+  } else {
+    composite = "Preview up to date";
+    zenState = "saved";
+  }
+  if (statusTextEl && Date.now() >= transientStatusUntil) {
+    statusTextEl.textContent = composite;
+    statusTextEl.dataset.state =
+      zenState === "error" ? "error"
+      : zenState === "saving" ? "rendering"
+      : zenState === "dirty" ? "dirty"
+      : previewState.isOutdated || !previewState.htmlExists ? "outdated"
+      : "saved";
+  }
+  syncZenPill(zenState);
 
   if (previewState.htmlExists) {
     previewEmpty?.classList.add("hidden");
@@ -1872,8 +2232,8 @@ function updatePreviewIndicators() {
       } else if (outdated) {
         previewBanner.classList.remove("hidden");
         previewBannerText.textContent = dirty
-          ? "Preview is outdated (unsaved edits in editor)."
-          : "Preview is older than the saved .qmd file.";
+          ? "Preview outdated — unsaved edits."
+          : "Preview outdated.";
       } else {
         previewBanner.classList.add("hidden");
       }
@@ -2115,7 +2475,7 @@ if (saveBtn) {
 }
 
 
-// Layout Segmented Control, Render Options Menu, View Zoom, Format Bar Toggle & Zen Mode
+// Layout Segmented Control, Render Options Menu, View Zoom & Zen Mode
 (() => {
   // Sync initial active pill for Edit | Split | Preview
   const initMode = MODES[modeIndex];
@@ -2267,10 +2627,12 @@ if (saveBtn) {
       return;
     }
 
+    const fileCodeIcon = `<span class="menu-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><polyline points="16 13 18 15 16 17"></polyline><polyline points="10 13 8 15 10 17"></polyline></svg></span>`;
     for (const fmt of formats) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = `Render ${fmt}`;
+      btn.className = "menu-item";
+      btn.innerHTML = `<span class="menu-check"></span>${fileCodeIcon}<span class="menu-label">Render ${fmt}</span>`;
       btn.addEventListener("click", () => renderTargetFormat(fmt));
       renderYamlList.appendChild(btn);
     }
@@ -2278,7 +2640,8 @@ if (saveBtn) {
     if (formats.length > 1) {
       const allBtn = document.createElement("button");
       allBtn.type = "button";
-      allBtn.textContent = "Render All YAML Formats";
+      allBtn.className = "menu-item";
+      allBtn.innerHTML = `<span class="menu-check"></span>${fileCodeIcon}<span class="menu-label">Render All YAML Formats</span>`;
       allBtn.addEventListener("click", () => renderTargetFormat("all"));
       renderYamlList.appendChild(allBtn);
     }
@@ -2314,28 +2677,7 @@ if (saveBtn) {
     });
   }
 
-  // Format bar visibility toggle (persisted)
-  const FORMAT_BAR_KEY = "qps.hideFormatBar";
-  const formatBarToggleBtn = document.getElementById("btn-toggle-format-bar");
-  function applyFormatBarState(hidden) {
-    document.body.classList.toggle("hide-format-bar", hidden);
-    if (formatBarToggleBtn) {
-      const sp = formatBarToggleBtn.querySelector("span") || formatBarToggleBtn;
-      sp.textContent = hidden ? "Show Formatting Bar" : "Hide Formatting Bar";
-    }
-    if (view) requestAnimationFrame(() => view.requestMeasure());
-  }
-  applyFormatBarState(localStorage.getItem(FORMAT_BAR_KEY) === "true");
-  if (formatBarToggleBtn) {
-    formatBarToggleBtn.addEventListener("click", () => {
-      const next = !document.body.classList.contains("hide-format-bar");
-      localStorage.setItem(FORMAT_BAR_KEY, String(next));
-      applyFormatBarState(next);
-      closeAllMenus();
-    });
-  }
-
-  // Track dynamic header height so wrapped toolbars never overlap popovers
+  // Track dynamic header height so popovers never overlap the editor
   const appHeaderEl = document.getElementById("app-header");
   function syncHeaderHeight() {
     if (!appHeaderEl) return;
@@ -2432,30 +2774,18 @@ if (saveBtn) {
   const zenText = document.getElementById("zen-status-text");
 
   function syncZenStatus() {
-    if (!zenPill || !zenText) return;
-    const dirty = anyTabDirty();
-    const rawStatus = (statusEl?.textContent || "").trim();
-
-    zenPill.classList.remove("is-dirty", "is-saving", "is-error");
-    if (rawStatus.startsWith("Error") || rawStatus === "Render failed") {
-      zenPill.classList.add("is-error");
-      zenText.textContent = rawStatus;
-    } else if (rawStatus === "Saving..." || rawStatus === "Rendering...") {
-      zenPill.classList.add("is-saving");
-      zenText.textContent = rawStatus;
-    } else if (dirty) {
-      zenPill.classList.add("is-dirty");
-      zenText.textContent = "Unsaved";
-    } else {
-      zenText.textContent = "Saved";
-    }
+    // The pill is rendered from the same composite state as the top bar
+    // (see syncZenPill in updatePreviewIndicators) — no text-node mirror.
+    if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
   }
 
   function setZenMode(enabled) {
     document.body.classList.toggle("zen-mode", enabled);
     if (zenMenuBtn) {
-      const sp = zenMenuBtn.querySelector("span") || zenMenuBtn;
+      const sp = zenMenuBtn.querySelector(".menu-label") || zenMenuBtn;
       sp.textContent = enabled ? "Exit Zen Mode" : "Zen Mode";
+      const check = document.getElementById("zen-check");
+      if (check) check.textContent = enabled ? "✓" : "";
     }
     closeAllMenus();
     syncZenStatus();
@@ -2469,19 +2799,6 @@ if (saveBtn) {
   });
   exitZenBtn?.addEventListener("click", () => setZenMode(false));
 
-  if (statusEl) {
-    new MutationObserver(syncZenStatus).observe(statusEl, {
-      childList: true,
-      characterData: true,
-      subtree: true
-    });
-  }
-  if (saveBtn) {
-    new MutationObserver(syncZenStatus).observe(saveBtn, {
-      attributes: true,
-      attributeFilter: ["disabled"]
-    });
-  }
   syncZenStatus();
 
   // Keyboard shortcuts: Alt+Z (Zen Mode), Ctrl+= / Ctrl+- / Ctrl+0 (Editor Zoom)
@@ -2516,68 +2833,188 @@ if (saveBtn) {
   const filesFolderLabel = document.getElementById("files-folder-label");
   const tabOutlineBtn = document.getElementById("tab-sidebar-outline");
   const tabFilesBtn = document.getElementById("tab-sidebar-files");
-  const toggleFilesMenuBtn = document.getElementById("btn-files-sidebar");
   const workspaceFilesMenuBtn = document.getElementById("btn-workspace-files");
   const saveAsMenuBtn = document.getElementById("btn-save-as");
   const newWorkspaceFileBtn = document.getElementById("btn-files-new");
   const gitSaveRefreshBtn = document.getElementById("btn-git-save-refresh");
 
-  let activeSidebarTab = "outline";
+  let activeLeftTab = "files";
+  let activeRightTab = "outline";
 
-  function setSidebarTab(tab) {
-    activeSidebarTab = tab === "files" ? "files" : "outline";
-    const isFiles = activeSidebarTab === "files";
-    tabOutlineBtn?.classList.toggle("active", !isFiles);
-    tabOutlineBtn?.setAttribute("aria-selected", String(!isFiles));
-    tabFilesBtn?.classList.toggle("active", isFiles);
-    tabFilesBtn?.setAttribute("aria-selected", String(isFiles));
-    outlineListEl?.classList.toggle("hidden", isFiles);
-    filesPaneEl?.classList.toggle("hidden", !isFiles);
-    if (isFiles) {
-      refreshFilesList();
-    } else {
-      outline.render();
-    }
+  // ---------- Left sidebar (Files only) ----------
+  function setLeftTab(tab) {
+    activeLeftTab = tab;
+    tabFilesBtn?.classList.toggle("active", tab === "files");
+    tabFilesBtn?.setAttribute("aria-selected", String(tab === "files"));
+    filesPaneEl?.classList.toggle("hidden", tab !== "files");
+    if (tab === "files") refreshFilesList();
   }
 
-  function openSidebarToTab(tab) {
+  function openLeftSidebarToTab(tab) {
     if (!sidebarEl) return;
     sidebarEl.classList.remove("hidden");
-    setSidebarTab(tab);
+    setLeftTab(tab);
+    updateSidebarToggles();
   }
 
-  const closeSidebarDrawer = () => {
+  const closeLeftSidebar = () => {
     sidebarEl?.classList.add("hidden");
+    updateSidebarToggles();
   };
 
-  const toggleSpecificSidebarTab = (targetTab) => {
-    if (!sidebarEl) return;
-    const isVisible = !sidebarEl.classList.contains("hidden");
-    if (isVisible && activeSidebarTab === targetTab) {
-      closeSidebarDrawer();
+  // ---------- Right sidebar (Outline + Metadata) ----------
+  const rightSidebarEl = document.getElementById("right-sidebar");
+  const rightOutlineListEl = document.getElementById("right-outline-list");
+  const rightMetadataPaneEl = document.getElementById("right-metadata-pane");
+  const rightOutlinePaneEl = document.getElementById("right-outline-pane");
+  const tabRightOutlineBtn = document.getElementById("tab-right-outline");
+  const tabRightMetaBtn = document.getElementById("tab-right-metadata");
+  const btnRightCloseBtn = document.getElementById("btn-right-sidebar-close");
+
+  function setRightTab(tab) {
+    activeRightTab = tab;
+    tabRightOutlineBtn?.classList.toggle("active", tab === "outline");
+    tabRightOutlineBtn?.setAttribute("aria-selected", String(tab === "outline"));
+    tabRightMetaBtn?.classList.toggle("active", tab === "metadata");
+    tabRightMetaBtn?.setAttribute("aria-selected", String(tab === "metadata"));
+    rightOutlinePaneEl?.classList.toggle("hidden", tab !== "outline");
+    rightMetadataPaneEl?.classList.toggle("hidden", tab !== "metadata");
+    if (tab === "outline") outline.render();
+  }
+
+  function openRightSidebarToTab(tab) {
+    if (!rightSidebarEl) return;
+    rightSidebarEl.classList.remove("hidden");
+    setRightTab(tab);
+    updateSidebarToggles();
+  }
+  window.__qpsOpenRightSidebarToTab = openRightSidebarToTab;
+
+  const closeRightSidebar = () => {
+    rightSidebarEl?.classList.add("hidden");
+    updateSidebarToggles();
+  };
+  window.__qpsCloseRightSidebar = closeRightSidebar;
+
+  function updateSidebarToggles() {
+    const leftVisible = sidebarEl && !sidebarEl.classList.contains("hidden");
+    const rightVisible = rightSidebarEl && !rightSidebarEl.classList.contains("hidden");
+    workspaceToggleBtn?.classList.toggle("is-active", leftVisible && activeLeftTab === "files");
+    outlineToggleBtn?.classList.toggle("is-active", rightVisible && activeRightTab === "outline");
+    metaBtn?.classList.toggle("is-active", rightVisible && activeRightTab === "metadata");
+  }
+
+  // Left sidebar: tab clicks
+  tabFilesBtn?.addEventListener("click", () => {
+    setLeftTab("files");
+    updateSidebarToggles();
+  });
+  document.getElementById("btn-sidebar-close")?.addEventListener("click", () => {
+    closeLeftSidebar();
+  });
+
+  // Right sidebar: tab clicks
+  tabRightOutlineBtn?.addEventListener("click", () => {
+    setRightTab("outline");
+    updateSidebarToggles();
+  });
+  tabRightMetaBtn?.addEventListener("click", () => {
+    setRightTab("metadata");
+    updateSidebarToggles();
+  });
+  btnRightCloseBtn?.addEventListener("click", closeRightSidebar);
+
+  // Workspace toggle button (opens left Files tab)
+  const workspaceToggleBtn = document.getElementById("btn-workspace-toggle");
+  workspaceToggleBtn?.addEventListener("click", () => {
+    const leftVisible = sidebarEl && !sidebarEl.classList.contains("hidden");
+    if (leftVisible && activeLeftTab === "files") {
+      closeLeftSidebar();
     } else {
-      openSidebarToTab(targetTab);
+      openLeftSidebarToTab("files");
     }
-  };
-
-  tabOutlineBtn?.addEventListener("click", () => setSidebarTab("outline"));
-  tabFilesBtn?.addEventListener("click", () => setSidebarTab("files"));
-  document.getElementById("btn-sidebar-close")?.addEventListener("click", closeSidebarDrawer);
-
-  document.getElementById("btn-outline")?.addEventListener("click", () => {
-    toggleSpecificSidebarTab("outline");
     closeAllMenus();
+    updateSidebarToggles();
   });
 
-  toggleFilesMenuBtn?.addEventListener("click", () => {
-    toggleSpecificSidebarTab("files");
+  // Outline toggle in format bar (opens right Outline tab)
+  const outlineToggleBtn = document.getElementById("btn-outline-toggle");
+  outlineToggleBtn?.addEventListener("click", () => {
+    const rightVisible = rightSidebarEl && !rightSidebarEl.classList.contains("hidden");
+    if (rightVisible && activeRightTab === "outline") {
+      closeRightSidebar();
+    } else {
+      openRightSidebarToTab("outline");
+    }
     closeAllMenus();
+    updateSidebarToggles();
   });
 
+  // Workspace files menu (opens left Files tab)
   workspaceFilesMenuBtn?.addEventListener("click", () => {
-    openSidebarToTab("files");
+    openLeftSidebarToTab("files");
     closeAllMenus();
+    updateSidebarToggles();
   });
+
+  // ---------- Right sidebar: Metadata form ----------
+  const rightMetaForm = document.getElementById("right-meta-form");
+  const rightMetaCancel = rightMetaForm?.querySelector(".meta-panel-cancel");
+  const rightMetaSave = rightMetaForm?.querySelector(".meta-panel-save");
+
+  rightMetaCancel?.addEventListener("click", () => {
+    rightMetadataPaneEl?.classList.add("hidden");
+    rightOutlinePaneEl?.classList.remove("hidden");
+    tabRightOutlineBtn?.classList.add("active");
+    tabRightMetaBtn?.classList.remove("active");
+    tabRightOutlineBtn?.setAttribute("aria-selected", "true");
+    tabRightMetaBtn?.setAttribute("aria-selected", "false");
+    activeRightTab = "outline";
+    updateSidebarToggles();
+  });
+
+  rightMetaSave?.addEventListener("click", async () => {
+    const tab = findTab(rightMetaTabId) || activeTab();
+    if (!tab) return;
+    const form = rightMetaForm;
+    const updates = {
+      title: form.elements["title"].value,
+      subtitle: form.elements["subtitle"].value,
+      author: form.elements["author"].value,
+      affiliation: form.elements["affiliation"].value,
+      abstract: form.elements["abstract"].value,
+      bibliography: form.elements["bibliography"].value,
+      csl: form.elements["csl"].value,
+      "number-sections": form.elements["number-sections"].checked ? "true" : "false",
+      toc: form.elements["toc"].checked ? "true" : "false"
+    };
+    const current = getTabText(tab);
+    const parts = splitFrontmatter(current);
+    const nextFm = updateYamlFields(parts.frontmatter, updates);
+    const nextDoc = joinFrontmatter(nextFm, parts.body);
+    replaceTabContent(tab, nextDoc);
+    await saveTabById(tab.id);
+  });
+
+  function populateRightMetaForm(fields) {
+    const form = rightMetaForm;
+    if (!form) return;
+    form.elements["title"].value = fields.title || "";
+    form.elements["subtitle"].value = fields.subtitle || "";
+    form.elements["author"].value = fields.author || "";
+    form.elements["affiliation"].value = fields.affiliation || "";
+    form.elements["abstract"].value = fields.abstract || "";
+    form.elements["bibliography"].value = fields.bibliography || "";
+    form.elements["csl"].value = fields.csl || "";
+    form.elements["number-sections"].checked = String(fields["number-sections"]).toLowerCase() === "true";
+    form.elements["toc"].checked = String(fields["toc"]).toLowerCase() === "true";
+  }
+  window.__qpsPopulateRightMetaForm = populateRightMetaForm;
+
+  // Outline controller for the right sidebar was already created at module scope
+  // (variable `outline`). Reuse it here; no second instance needed.
+
+  updateSidebarToggles();
 
   async function refreshFilesList() {
     if (!filesListEl) return;
@@ -2680,8 +3117,7 @@ if (saveBtn) {
                 renamedTab.loadedPreviewUrl = null;
                 if (renamedTab.id === activeTabId) {
                   loadedPreviewUrl = null;
-                  titleEl.textContent = rData.newPath.split("/").pop() || titleEl.textContent;
-                  titleEl.title = rData.newPath;
+                  setDocTitle(rData.newPath.split("/").pop() || "", rData.newPath);
                 }
                 renderTabs();
                 if (typeof fetchPreviewStatus === "function") await fetchPreviewStatus(renamedTab.id);
@@ -2789,7 +3225,7 @@ if (saveBtn) {
     closeAllMenus();
     const sourceTab = activeTab();
     if (!view || !sourceTab) return;
-    const currentName = (titleEl?.textContent || "untitled.qmd").trim() || "untitled.qmd";
+    const currentName = ((sourceTab.path || "").split("/").pop() || "untitled.qmd").trim() || "untitled.qmd";
     const suggested = currentName.endsWith(".qmd") ? currentName : "untitled.qmd";
     const chosen = await appPrompt({
       title: "Save Document As",
@@ -2853,8 +3289,7 @@ if (saveBtn) {
         savedContent = content;
         loadedPreviewUrl = null;
         previewState = defaultPreviewState();
-        titleEl.textContent = targetPath.split("/").pop() || chosen;
-        titleEl.title = targetPath;
+        setDocTitle(targetPath.split("/").pop() || chosen, targetPath);
         saveBtn.disabled = !isTabDirty(sourceTab);
         await syncServerActiveTab(sourceTab);
       }
@@ -2869,6 +3304,11 @@ if (saveBtn) {
         await fetchPreviewStatus(savedTab.id);
       }
       await refreshFilesList();
+      // existingOther took the activateTab path (which refreshes an open
+      // Git panel); a repointed source tab needs it explicitly.
+      if (!existingOther && typeof isGitPanelOpen === "function" && isGitPanelOpen() && typeof refreshGitHistoryModal === "function") {
+        refreshGitHistoryModal();
+      }
     } catch (err) {
       statusEl.textContent = `Save As error: ${err.message}`;
       await appAlert({ title: "Save As Failed", message: err.message });
@@ -2882,6 +3322,7 @@ if (saveBtn) {
       await saveDocument({ skipAutoRender: true });
     }
     await refreshGitDiffPreview();
+    await refreshGitDependencies();
   });
 
   // Shortcuts: Ctrl+Shift+S (Save As), Ctrl+O (Workspace Files)
@@ -2902,7 +3343,7 @@ if (saveBtn) {
   if (!trigger) return;
 
   trigger.addEventListener("click", async () => {
-    document.getElementById("view-menu")?.classList.add("hidden");
+    closeAllMenus();
 
     const existing = document.getElementById("qps-emergency-source-modal");
     if (existing) existing.remove();
