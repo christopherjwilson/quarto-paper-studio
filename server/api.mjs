@@ -1056,38 +1056,6 @@ export function createApiServer({
         return;
       }
 
-      if (req.method === "GET" && reqUrl.pathname === "/git/status") {
-    const target = docTargetFromPath(reqUrl.searchParams.get("path"));
-    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
-    const { qmdPath, projectDir } = target;
-    if (!projectDir) {
-      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null, hasIdentity: false, projectRel: null }, origin);
-      return;
-    }
-    const repoRoot = await getGitRepoRoot(projectDir);
-    let hasIdentity = false;
-    if (repoRoot) {
-      try {
-        await runGit(repoRoot, ["config", "user.email"]);
-        hasIdentity = true;
-      } catch {
-        try {
-          await runGit(repoRoot, ["config", "user.name"]);
-          hasIdentity = true;
-        } catch {}
-      }
-    }
-    sendJson(res, 200, {
-      hasDoc: Boolean(qmdPath),
-      isRepo: Boolean(repoRoot),
-      repoRoot,
-      filePath: qmdPath || null,
-      hasIdentity,
-      projectRel: repoRoot ? projectRelToRepo(repoRoot, projectDir) : null
-    }, origin);
-    return;
-  }
-
   const DEFAULT_QUARTO_GITIGNORE = [
     "/.quarto/",
     "/_freeze/",
@@ -1104,22 +1072,74 @@ export function createApiServer({
     "Thumbs.db"
   ];
 
-  // Rules are written to the project's own .gitignore: patterns are
-  // relative to that folder, so they apply correctly even when the
-  // project is a subdirectory of a larger repository.
-  async function syncQuartoGitignore(projectDir) {
+  // Normalise a rule for coverage comparison only: a leading "/" anchors a
+  // pattern to the project folder, so stripping it makes e.g. ".quarto/" and
+  // "*.html" count as covering the verbatim defaults "/.quarto/" and
+  // "/*.html". Written rules always use DEFAULT_QUARTO_GITIGNORE verbatim.
+  function normalizeGitignoreRule(rule) {
+    return String(rule || "").trim().replace(/^\//, "");
+  }
+
+  // Read-only check used by /git/status: which default rules are not yet
+  // covered (exactly or by an anchored-equivalent variant) in the project's
+  // own .gitignore. Rules are written to the project's own .gitignore:
+  // patterns are relative to that folder, so they apply correctly even when
+  // the project is a subdirectory of a larger repository.
+  async function readGitignoreState(projectDir) {
     const gitignorePath = path.join(projectDir, ".gitignore");
     let existing = "";
     try {
       existing = await fs.readFile(gitignorePath, "utf8");
     } catch {}
-    const existingLines = new Set(
-      existing.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-    );
-    const missing = DEFAULT_QUARTO_GITIGNORE.filter((rule) => !existingLines.has(rule));
+    const existingLines = existing.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const covered = new Set(existingLines.map(normalizeGitignoreRule));
+    const missing = DEFAULT_QUARTO_GITIGNORE.filter((rule) => !covered.has(normalizeGitignoreRule(rule)));
+    return { gitignorePath, existing, existingLines, missing };
+  }
+
+      if (req.method === "GET" && reqUrl.pathname === "/git/status") {
+    const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+    if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+    const { qmdPath, projectDir } = target;
+    if (!projectDir) {
+      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null, hasIdentity: false, projectRel: null, gitignoreMissingCount: 0 }, origin);
+      return;
+    }
+    const repoRoot = await getGitRepoRoot(projectDir);
+    let hasIdentity = false;
+    if (repoRoot) {
+      try {
+        await runGit(repoRoot, ["config", "user.email"]);
+        hasIdentity = true;
+      } catch {
+        try {
+          await runGit(repoRoot, ["config", "user.name"]);
+          hasIdentity = true;
+        } catch {}
+      }
+    }
+    let gitignoreMissingCount = 0;
+    if (repoRoot) {
+      gitignoreMissingCount = (await readGitignoreState(projectDir)).missing.length;
+    }
+    sendJson(res, 200, {
+      hasDoc: Boolean(qmdPath),
+      isRepo: Boolean(repoRoot),
+      repoRoot,
+      filePath: qmdPath || null,
+      hasIdentity,
+      projectRel: repoRoot ? projectRelToRepo(repoRoot, projectDir) : null,
+      gitignoreMissingCount
+    }, origin);
+    return;
+  }
+
+  async function syncQuartoGitignore(projectDir) {
+    const { gitignorePath, existing, existingLines, missing } = await readGitignoreState(projectDir);
     if (missing.length > 0) {
       const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
-      const header = existing ? "\n# Quarto Paper Studio defaults\n" : "# Quarto Paper Studio defaults\n";
+      const hasHeader = existingLines.includes("# Quarto Paper Studio defaults");
+      const header = hasHeader ? "" : existing ? "\n# Quarto Paper Studio defaults\n" : "# Quarto Paper Studio defaults\n";
       await fs.writeFile(gitignorePath, `${existing}${prefix}${header}${missing.join("\n")}\n`, "utf8");
     }
     return { gitignorePath, addedCount: missing.length };

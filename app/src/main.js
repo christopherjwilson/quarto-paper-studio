@@ -1619,6 +1619,10 @@ quitBtn?.addEventListener("click", async () => {
   if (!(await appConfirm({ title: "Quit Quarto Paper Studio", message, confirmLabel: "Quit", danger: true }))) return;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
   statusEl.textContent = "Quitting…";
+  // The Git modal sits above the stopped overlay (z-index 9999 !important
+  // vs 2000), so close it explicitly or it remains visible and interactive.
+  gitModal?.classList.add("hidden");
+  if (gitModal) gitModal.style.display = "none";
   stoppedOverlay.classList.remove("hidden");
 });
 
@@ -1697,9 +1701,13 @@ function setCurrentGitScope(tabPath, scope) {
 
 function syncGitButtons() {
   const disabled = gitOpInFlight || !gitIdentityOk;
-  for (const btn of [gitCommitBtn, gitMilestoneBtn, gitInitBtn, document.getElementById("btn-git-gitignore")]) {
+  for (const btn of [gitCommitBtn, gitMilestoneBtn, gitInitBtn]) {
     if (btn) btn.disabled = disabled;
   }
+  // Updating .gitignore needs no commit identity, only freedom from another
+  // in-flight Git operation. Visibility is driven by the missing-rule count.
+  const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
+  if (gitIgnoreBtn) gitIgnoreBtn.disabled = gitOpInFlight;
 }
 
 // Lightweight git status dot on the Git button: none/gray = no repo,
@@ -2020,7 +2028,13 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       : `Git repository detected: ${st.repoRoot} — Git identity (user.name/user.email) is not configured; commits are disabled.`;
     gitInitPanel?.classList.add("hidden");
     gitCommitPanel?.classList.remove("hidden");
-    gitIgnoreBtn?.classList.remove("hidden");
+    const gitignoreMissingCount = Number(st.gitignoreMissingCount || 0);
+    if (gitIgnoreBtn) {
+      gitIgnoreBtn.textContent = gitignoreMissingCount > 0
+        ? `Update .gitignore (${gitignoreMissingCount} missing)`
+        : "Update .gitignore";
+      gitIgnoreBtn.classList.toggle("hidden", gitignoreMissingCount <= 0);
+    }
     tabsEl?.classList.remove("hidden");
     const scope = currentGitScope(tabPath);
     syncGitHistoryTabUI(scope);

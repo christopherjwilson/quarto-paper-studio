@@ -2861,6 +2861,13 @@ dialog.qps-dialog::backdrop {
   flex-shrink: 0;
 }
 
+/* main.js toggles .hidden on this button from the missing-rule count in
+   /git/status; .toolbar-btn has no .hidden rule of its own, so without
+   this the class would have no visual effect. */
+#git-history-modal #btn-git-gitignore.hidden {
+  display: none;
+}
+
 #git-history-modal .modal-body {
   padding: 12px 14px;
   overflow-y: auto;
