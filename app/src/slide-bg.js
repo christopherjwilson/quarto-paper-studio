@@ -1,6 +1,85 @@
 // app/src/slide-bg.js
 // Per-slide Background Designer (Color, Gradient, Image, Video) for Reveal.js Slide Mode.
 
+// Normalize a URL typed/pasted into the background dialog: trim whitespace
+// and a matching pair of wrapping quotes (common when copying from a browser).
+export function normalizeEnteredUrl(raw) {
+  let u = String(raw || "").trim();
+  if (u.length >= 2 && ((u.startsWith('"') && u.endsWith('"')) || (u.startsWith("'") && u.endsWith("'")))) {
+    u = u.slice(1, -1).trim();
+  }
+  return u;
+}
+
+// archive.org item *pages* (/details/<id>/<file>) are HTML, not media, and
+// the site encodes spaces in file names as "+", which a /download/ URL
+// treats as a literal plus (404). Rewrite both /details/ and /download/
+// file links to the canonical percent-encoded /download/ form.
+export function normalizeArchiveUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return raw; }
+  const host = url.hostname.toLowerCase();
+  if (host !== "archive.org" && host !== "www.archive.org") return raw;
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length < 3 || (parts[0] !== "details" && parts[0] !== "download")) return raw;
+  const encoded = parts.slice(2).map((seg) => {
+    let decoded = seg.replace(/\+/g, " ");
+    try { decoded = decodeURIComponent(decoded); } catch { /* keep the +-as-space form */ }
+    return encodeURIComponent(decoded);
+  }).join("/");
+  return `https://archive.org/download/${encodeURIComponent(parts[1])}/${encoded}${url.search}`;
+}
+
+export function normalizeMediaUrl(raw) {
+  return normalizeArchiveUrl(normalizeEnteredUrl(raw));
+}
+
+function parseStartTime(t) {
+  if (!t) return 0;
+  if (/^\d+$/.test(t)) return parseInt(t, 10);
+  const m = String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (!m) return 0;
+  return (parseInt(m[1] || "0", 10) * 3600) + (parseInt(m[2] || "0", 10) * 60) + parseInt(m[3] || "0", 10);
+}
+
+// If the URL points at a YouTube/Vimeo/Brightcove *page*, return the embed
+// (iframe) URL Reveal needs for a background; direct media files return null.
+// Host-based only: a "?v=" query on some other host (e.g. a signed .mp4 URL)
+// must not be mistaken for a YouTube watch link.
+export function getEmbedUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  const path = url.pathname;
+  const withStart = (embed) => {
+    const secs = parseStartTime(url.searchParams.get("t") || url.searchParams.get("start"));
+    return secs > 0 ? `${embed}?start=${secs}` : embed;
+  };
+  if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    let id = null;
+    if (path === "/watch") id = url.searchParams.get("v");
+    else {
+      const m = path.match(/^\/(?:embed|shorts|live)\/([\w-]+)/);
+      if (m) id = m[1];
+    }
+    if (!id) return null;
+    return withStart(`https://www.youtube.com/embed/${id}`);
+  }
+  if (host === "youtu.be") {
+    const id = path.split("/").filter(Boolean)[0];
+    if (!id) return null;
+    return withStart(`https://www.youtube.com/embed/${id}`);
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const m = path.match(/^\/(?:video\/)?(\d+)/);
+    if (!m) return null;
+    const h = url.searchParams.get("h");
+    return `https://player.vimeo.com/video/${m[1]}${h ? `?h=${h}` : ""}`;
+  }
+  if (host === "players.brightcove.net") return url.href;
+  return null;
+}
+
 export function createSlideBg(ctx) {
   const parseGradient = (gradStr) => {
     const fallback = { angle: "135", c1: "#1e3a8a", c2: "#7c3aed" };
@@ -39,8 +118,15 @@ export function createSlideBg(ctx) {
 
     const readAttr = (src, key) => {
       if (onTitleSlide) {
-        const m = src.match(new RegExp(`data-${key}:\\s*["']?([^"'\\r\\n]+)["']?`));
-        return m ? m[1].trim() : "";
+        // YAML scalar under title-slide-attributes: double-quoted (the form
+        // this editor writes), single-quoted, or bare. Quote-aware so a
+        // value containing an apostrophe (e.g. "Jim's … .mp4") isn't truncated.
+        const dq = src.match(new RegExp(`data-${key}:\\s*"((?:\\\\.|[^"\\\\])*)"`));
+        if (dq) return dq[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+        const sq = src.match(new RegExp(`data-${key}:\\s*'((?:''|[^'])*)'`));
+        if (sq) return sq[1].replace(/''/g, "'").trim();
+        const bare = src.match(new RegExp(`data-${key}:\\s*([^\\r\\n]+)`));
+        return bare ? bare[1].trim().replace(/,$/, "") : "";
       }
       const m = src.match(new RegExp(`${key}="([^"]*)"`));
       return m ? m[1].trim() : "";
@@ -51,16 +137,24 @@ export function createSlideBg(ctx) {
     const curGrad = readAttr(sourceStr, "background-gradient");
     const curImg = readAttr(sourceStr, "background-image");
     const curVid = readAttr(sourceStr, "background-video");
+    const curIframe = readAttr(sourceStr, "background-iframe");
     const curOp = readAttr(sourceStr, "background-opacity");
     const curSize = readAttr(sourceStr, "background-size");
 
     if (curOp) state.opacity = curOp;
     if (curSize) state.size = curSize;
-    if (readAttr(sourceStr, "background-video-loop") === "false") state.vidLoop = false;
-    if (readAttr(sourceStr, "background-video-muted") === "false") state.vidMuted = false;
+    // Reveal keys loop/muted off attribute *presence*, and this editor now
+    // only writes them when true — so absence (or a legacy ="false") = off.
+    const curVidLoop = readAttr(sourceStr, "background-video-loop");
+    const curVidMuted = readAttr(sourceStr, "background-video-muted");
 
     const imgIsGrad = curImg && /gradient\(/i.test(curImg);
-    if (curVid) { state.mode = "video"; state.vidUrl = curVid; }
+    if (curVid || curIframe) {
+      state.mode = "video";
+      state.vidUrl = curVid || curIframe;
+      state.vidLoop = curVidLoop === "true";
+      state.vidMuted = curVidMuted === "true";
+    }
     else if (curGrad || imgIsGrad) {
       const gradVal = curGrad || curImg;
       state.mode = "gradient";
@@ -98,6 +192,7 @@ export function createSlideBg(ctx) {
         <button data-mode="video" type="button">Video</button>
       </div>
       <div id="sbg-body" style="display:flex;flex-direction:column;gap:calc(12px * var(--ui-scale, 1));"></div>
+      <div id="sbg-warning" role="alert" style="display:none;border:1px solid var(--danger, #b42318);background:color-mix(in srgb, var(--danger, #b42318) 8%, transparent);color:var(--danger, #b42318);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(7px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:calc(4px * var(--ui-scale, 1));border-top:1px solid var(--border, #d0d7de);padding-top:calc(12px * var(--ui-scale, 1));">
         <button id="sbg-clear" type="button" style="background:var(--danger, #b42318);color:#fff;border:none;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(7px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));">Remove Background</button>
         <div style="display:flex;gap:calc(8px * var(--ui-scale, 1));">
@@ -188,6 +283,7 @@ export function createSlideBg(ctx) {
             <button id="sbg-upload-btn" type="button" style="background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));">Upload...</button>
             <input id="sbg-file" type="file" accept="image/*" style="display:none;">
           </div>
+          <div style="color:var(--muted, #59636e);font-size:calc(11px * var(--ui-scale, 1));">Direct image file URL (https://…/bg.jpg), a site-relative path, or an uploaded asset.</div>
           <label style="display:flex;align-items:center;gap:calc(8px * var(--ui-scale, 1));">Opacity:
             <input id="sbg-op" type="range" min="0.05" max="1" step="0.05" value="${state.opacity}" style="flex:1;cursor:pointer;">
           </label>
@@ -211,6 +307,7 @@ export function createSlideBg(ctx) {
             <button id="sbg-vid-upload" type="button" style="background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));">Upload...</button>
             <input id="sbg-vid-file" type="file" accept="video/mp4,video/webm,video/*" style="display:none;">
           </div>
+          <div style="color:var(--muted, #59636e);font-size:calc(11px * var(--ui-scale, 1));">Direct video file URL (.mp4/.webm), a YouTube/Vimeo link, or an uploaded asset. Archive.org item-page links are rewritten to download links automatically.</div>
           <div style="display:flex;gap:calc(16px * var(--ui-scale, 1));">
             <label><input id="sbg-vid-loop" type="checkbox" ${state.vidLoop ? "checked" : ""}> Loop</label>
             <label><input id="sbg-vid-muted" type="checkbox" ${state.vidMuted ? "checked" : ""}> Muted</label>
@@ -232,6 +329,31 @@ export function createSlideBg(ctx) {
     dialog.querySelector("#sbg-cancel").onclick = closeModal;
     overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
 
+    const showWarning = (msg) => {
+      const w = dialog.querySelector("#sbg-warning");
+      if (!w) return;
+      w.textContent = msg;
+      w.style.display = "block";
+    };
+
+    // A background URL that doesn't load (404, HTML page instead of media,
+    // hotlink protection, …) used to fail silently as a blank slide. Warn
+    // once: inline if the dialog is still open (validation), else an alert
+    // (media errors arrive asynchronously, after Apply closed the dialog).
+    let bgLoadWarned = false;
+    const warnBgLoad = (url, kind) => {
+      if (bgLoadWarned) return;
+      bgLoadWarned = true;
+      const msg = kind === "video"
+        ? `That video URL didn't load as a video (${url}). Use a direct media file link (.mp4/.webm), a YouTube/Vimeo link, or an uploaded asset — a web page URL won't play.`
+        : `That image URL didn't load as an image (${url}). Use a direct image file link, a site-relative path, or an uploaded asset.`;
+      if (document.body.contains(overlay)) { showWarning(msg); return; }
+      try {
+        const p = ctx.appAlert?.({ title: "Slide background didn't load", message: msg });
+        p?.catch?.(() => {});
+      } catch { /* non-fatal: the .qmd still saved */ }
+    };
+
     const applyLivePreviewBg = (bgAttrs, isClear) => {
       try {
         const frame = document.getElementById("preview-frame");
@@ -241,9 +363,13 @@ export function createSlideBg(ctx) {
           fdoc.querySelector(".reveal .backgrounds .slide-background.present .slide-background-content") ||
           fdoc.querySelector(".reveal .backgrounds .slide-background.present");
         if (!bgEl) return;
+        // Drop any Reveal- or editor-created media from a previous background,
+        // otherwise an old <video>/<iframe> would cover the new background.
+        bgEl.querySelectorAll("video, iframe").forEach((el) => el.remove());
         bgEl.style.background = "";
         bgEl.style.backgroundColor = "";
         bgEl.style.backgroundImage = "";
+        bgEl.style.backgroundSize = "";
         bgEl.style.opacity = "";
         if (isClear) return;
         if (bgAttrs["background-gradient"]) {
@@ -251,14 +377,62 @@ export function createSlideBg(ctx) {
         } else if (bgAttrs["background-color"]) {
           bgEl.style.backgroundColor = bgAttrs["background-color"];
         } else if (bgAttrs["background-image"]) {
-          bgEl.style.backgroundImage = `url("${bgAttrs["background-image"]}")`;
+          const imgUrl = bgAttrs["background-image"];
+          bgEl.style.backgroundImage = `url(${JSON.stringify(imgUrl)})`;
           bgEl.style.backgroundSize = bgAttrs["background-size"] || "cover";
           if (bgAttrs["background-opacity"]) bgEl.style.opacity = bgAttrs["background-opacity"];
+          // Probe with an element created in the preview document so a
+          // relative path resolves against the preview, not the app page.
+          const probe = fdoc.createElement("img");
+          probe.onerror = () => warnBgLoad(imgUrl, "image");
+          probe.src = imgUrl;
+        } else if (bgAttrs["background-video"] || bgAttrs["background-iframe"]) {
+          const rawUrl = bgAttrs["background-video"] || bgAttrs["background-iframe"];
+          const embedUrl = bgAttrs["background-iframe"] || getEmbedUrl(rawUrl);
+          if (embedUrl) {
+            const iframe = fdoc.createElement("iframe");
+            iframe.setAttribute("data-qps-bg-preview", "true");
+            iframe.setAttribute("allow", "autoplay; fullscreen");
+            iframe.allowFullscreen = true;
+            iframe.src = embedUrl;
+            iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;";
+            bgEl.appendChild(iframe);
+          } else {
+            const video = fdoc.createElement("video");
+            video.setAttribute("data-qps-bg-preview", "true");
+            video.autoplay = true;
+            video.playsInline = true;
+            video.preload = "auto";
+            if (bgAttrs["background-video-loop"] === "true") video.loop = true;
+            if (bgAttrs["background-video-muted"] === "true") video.muted = true;
+            video.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;";
+            const source = fdoc.createElement("source");
+            source.src = rawUrl;
+            source.onerror = () => warnBgLoad(rawUrl, "video");
+            video.onerror = () => warnBgLoad(rawUrl, "video");
+            video.appendChild(source);
+            bgEl.appendChild(video);
+            video.play?.().catch?.(() => {});
+          }
         }
       } catch {}
     };
 
     const persistBackground = async (clearAll = false) => {
+      if (!clearAll) {
+        state.imgUrl = normalizeMediaUrl(state.imgUrl);
+        state.vidUrl = normalizeMediaUrl(state.vidUrl);
+        // An empty URL in Image/Video mode used to silently clear the
+        // background; keep the dialog open and say what's missing instead.
+        if (state.mode === "image" && !state.imgUrl) {
+          showWarning("Enter an image URL or upload an image file, then click Apply again.");
+          return;
+        }
+        if (state.mode === "video" && !state.vidUrl) {
+          showWarning("Enter a video URL or upload a video file, then click Apply again.");
+          return;
+        }
+      }
       const attrs = {};
       if (!clearAll) {
         if (state.mode === "color" && state.color) attrs["background-color"] = state.color;
@@ -270,9 +444,21 @@ export function createSlideBg(ctx) {
           if (parseFloat(state.opacity) < 1) attrs["background-opacity"] = state.opacity;
           if (state.size && state.size !== "cover") attrs["background-size"] = state.size;
         } else if (state.mode === "video" && state.vidUrl) {
-          attrs["background-video"] = state.vidUrl;
-          attrs["background-video-loop"] = state.vidLoop ? "true" : "false";
-          attrs["background-video-muted"] = state.vidMuted ? "true" : "false";
+          // YouTube/Vimeo page URLs can't play as a <video> source. Quarto's
+          // video filter would convert them, but it only runs when the video
+          // shortcode extension is in play — so write the embed form
+          // (background-iframe) directly, on content and title slides alike.
+          // Loop/muted don't apply to an iframe background.
+          const embedUrl = getEmbedUrl(state.vidUrl);
+          if (embedUrl) {
+            attrs["background-iframe"] = embedUrl;
+          } else {
+            attrs["background-video"] = state.vidUrl;
+            // Reveal keys loop/muted off attribute *presence*, so only write
+            // them when true — ="false" would still loop/mute after render.
+            if (state.vidLoop) attrs["background-video-loop"] = "true";
+            if (state.vidMuted) attrs["background-video-muted"] = "true";
+          }
         }
       }
 
@@ -289,7 +475,7 @@ export function createSlideBg(ctx) {
             fm = fm.replace(/^format:\s*revealjs\s*$/m, "format:\n  revealjs:\n    theme: default");
           }
           const lines = ["    title-slide-attributes:"];
-          entries.forEach(([k, v]) => lines.push(`      data-${k}: "${String(v).replace(/"/g, '\\"')}"`));
+          entries.forEach(([k, v]) => lines.push(`      data-${k}: "${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`));
           if (/^  revealjs:\s*$/m.test(fm)) {
             fm = fm.replace(/^  revealjs:\s*$/m, `  revealjs:\n${lines.join("\n")}`);
           } else {
@@ -307,7 +493,7 @@ export function createSlideBg(ctx) {
 
       const lines = parsed.slides[targetIdx].split(/\r?\n/);
       let hdr = (lines[0] || "## Slide")
-        .replace(/\s*background-(?:color|gradient|image|video|video-loop|video-muted|opacity|size)="[^"]*"/g, "")
+        .replace(/\s*(?:data-)?background-(?:color|gradient|image|video|video-loop|video-muted|opacity|size|iframe)="[^"]*"/g, "")
         .replace(/\s*\{\s*\}\s*$/, "")
         .trim();
 
