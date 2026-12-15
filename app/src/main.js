@@ -185,9 +185,22 @@ function setMode(idx) {
         richCompartment.reconfigure(mode === "source" ? [] : RICH_EXTENSIONS)
       ]
     });
-    // Returning from Source mode recreates the rich fields; restore the
-    // rendered-figure map for this tab's code chunks.
-    if (mode !== "source" && tab) refreshRenderedFigures(tab.id);
+    if (mode !== "source" && tab) {
+      // Returning from Source mode recreates the rich fields (the compartment
+      // reconfigure above destroys them), so restore the externally-populated
+      // ones: the rendered-figure map for code chunks, and the bibliography
+      // entries that turn [@key] / @key into citation widgets. Without the bib
+      // restore, citations show as raw text until the next save/tab switch.
+      refreshRenderedFigures(tab.id);
+      // Restore from cache synchronously (second dispatch, same tick, so no
+      // frame paints the raw citation), then refresh from the server in case
+      // the .bib changed while in Source mode.
+      view.dispatch({
+        effects: setBibEntriesEffect.of(tab.bibEntries?.length ? tab.bibEntries : bibEntries)
+      });
+      tab.state = view.state;
+      refreshBibEntries(tab.id);
+    }
     requestAnimationFrame(() => view.requestMeasure());
   }
 
