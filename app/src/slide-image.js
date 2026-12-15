@@ -3,6 +3,88 @@
 
 import { isPlaceholderImage, unwrapMarkdownDest } from "./qmd-utils.js";
 
+// Remove the fenced code chunk that generated a rendered figure from a
+// slide's Markdown. Matching, in order: chunk label derived from the
+// figure filename ("<label>-<n>.png"), then fig-cap caption text, then —
+// only when the slide has exactly one executable chunk — by elimination.
+// Returns the new slide source, or null when no chunk matches confidently
+// (caller should decline rather than guess and delete the wrong chunk).
+export function removeRenderedFigureChunk(slideSource, { src = "", caption = "" } = {}) {
+  const lines = String(slideSource || "").split("\n");
+  const chunks = [];
+  let plainFence = false;
+  let chunk = null;
+
+  const headerLabel = (headerLine) => {
+    const braces = headerLine.match(/\{([^}]*)\}/);
+    if (!braces) return null;
+    const rest = braces[1].replace(/^\s*[A-Za-z0-9_-]+/, "").replace(/^\s*,?\s*/, "");
+    return /^[A-Za-z0-9_.\-]+$/.test(rest) ? rest : null;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (plainFence) {
+      if (/^\s*```+\s*$/.test(line)) plainFence = false;
+      continue;
+    }
+    if (chunk) {
+      if (/^\s*```+\s*$/.test(line)) {
+        chunk.end = i;
+        chunks.push(chunk);
+        chunk = null;
+        continue;
+      }
+      const labelMatch = line.match(/^\s*#\|\s*label:\s*["']?([A-Za-z0-9_.\-]+)["']?\s*$/);
+      if (labelMatch && !chunk.label) chunk.label = labelMatch[1];
+      const capMatch = line.match(/^\s*#\|\s*fig-cap:\s*(.+?)\s*$/);
+      if (capMatch && !chunk.figCap) {
+        let cap = capMatch[1];
+        try {
+          if (cap.startsWith('"')) cap = JSON.parse(cap);
+        } catch {}
+        chunk.figCap = cap.replace(/^["']|["']$/g, "").trim();
+      }
+      continue;
+    }
+    if (/^\s*```+\{\s*[A-Za-z0-9_-]+/.test(line)) {
+      chunk = { start: i, end: -1, label: headerLabel(line), figCap: null };
+    } else if (/^\s*```+/.test(line)) {
+      plainFence = true;
+    }
+  }
+  if (chunk) {
+    chunk.end = lines.length - 1;
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return null;
+
+  let srcLabel = "";
+  try {
+    srcLabel = decodeURIComponent(String(src).split(/[?#]/)[0].split("/").pop() || "")
+      .replace(/\.[A-Za-z0-9]+$/, "")
+      .replace(/-\d+(-\d+)?$/, "");
+  } catch {}
+
+  const normCap = (s) =>
+    String(s || "")
+      .replace(/^(Figure|Table)\s+\d+:\s*/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const captionNorm = normCap(caption);
+
+  let target = (srcLabel && chunks.find((c) => c.label && c.label === srcLabel)) || null;
+  if (!target && captionNorm) {
+    target = chunks.find((c) => c.figCap && normCap(c.figCap) === captionNorm) || null;
+  }
+  if (!target && chunks.length === 1) target = chunks[0];
+  if (!target) return null;
+
+  lines.splice(target.start, target.end - target.start + 1);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function createSlideImageController(ctx) {
   let activeImg = null;
   let activeSlideIdx = -1;
@@ -135,6 +217,25 @@ export function createSlideImageController(ctx) {
     return false;
   };
 
+  const figureCaptionText = (img) => {
+    const fig = img.closest("figure");
+    const cap = fig?.querySelector("figcaption, .caption");
+    if (cap?.textContent) return cap.textContent.trim();
+    const sibling = img.closest("p")?.parentElement?.querySelector(".caption");
+    return sibling?.textContent?.trim() || "";
+  };
+
+  const deleteRenderedFigureAt = async (slideIdx, info) => {
+    const { frontmatter, slides } = ctx.splitSlides(ctx.getQmd());
+    if (!slides[slideIdx]) return false;
+    const nextSlide = removeRenderedFigureChunk(slides[slideIdx], info);
+    if (nextSlide === null || nextSlide === slides[slideIdx]) return false;
+    slides[slideIdx] = nextSlide;
+    hideGizmo();
+    await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
+    return true;
+  };
+
   const hideGizmo = () => {
     if (gizmoEl) {
       gizmoEl.remove();
@@ -186,7 +287,8 @@ export function createSlideImageController(ctx) {
     return { left, top, width, scale };
   };
 
-  const selectImage = (doc, img, slideIdx, imgIdx, onSelect) => {
+  const selectImage = (doc, img, slideIdx, imgIdx, onSelect, opts = {}) => {
+    const renderedFigure = Boolean(opts.rendered);
     activeImg = img;
     activeSlideIdx = slideIdx;
     activeImgIdx = imgIdx;
@@ -202,7 +304,7 @@ export function createSlideImageController(ctx) {
       position: "fixed",
       border: "2px solid var(--accent, #0969da)",
       boxSizing: "border-box",
-      cursor: "move",
+      cursor: renderedFigure ? "default" : "move",
       zIndex: "9999",
       userSelect: "none",
       background: "rgba(37, 99, 235, 0.04)"
@@ -226,9 +328,11 @@ export function createSlideImageController(ctx) {
     });
     const badgeText = doc.createElement("span");
     const placeholder = isPlaceholderImage(img.alt || "", img.getAttribute("src") || "");
-    badgeText.textContent = placeholder
-      ? "Placeholder — Replace… to swap in your image"
-      : "Drag to move · Corner to resize";
+    badgeText.textContent = renderedFigure
+      ? "Rendered figure — Delete removes its code chunk"
+      : placeholder
+        ? "Placeholder — Replace… to swap in your image"
+        : "Drag to move · Corner to resize";
     const badgeReplace = doc.createElement("button");
     badgeReplace.type = "button";
     badgeReplace.textContent = placeholder ? "Replace placeholder…" : "Replace…";
@@ -282,12 +386,31 @@ export function createSlideImageController(ctx) {
     badgeDelete.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (renderedFigure) {
+        // Capture identity before the confirm dialog resolves.
+        const info = {
+          slideIdx: activeSlideIdx,
+          src: img.getAttribute("data-src") || img.getAttribute("src") || "",
+          caption: figureCaptionText(img)
+        };
+        const confirmedFigure = typeof ctx.appConfirm === "function"
+          ? await ctx.appConfirm({ title: "Delete Figure", message: "Remove this figure and the code chunk that generates it from the slide?", confirmLabel: "Delete", danger: true })
+          : true;
+        if (!confirmedFigure) return;
+        const removed = await deleteRenderedFigureAt(info.slideIdx, info);
+        if (!removed && typeof ctx.appAlert === "function") {
+          await ctx.appAlert({ title: "Could Not Delete Figure", message: "Could not identify the code chunk that generates this figure. Delete the chunk in the text editor instead." });
+        }
+        return;
+      }
       const confirmed = typeof ctx.appConfirm === "function"
         ? await ctx.appConfirm({ title: "Delete Image", message: "Remove this image from the slide?", confirmLabel: "Delete", danger: true })
         : true;
       if (confirmed) await deleteImageAt(activeSlideIdx, activeImgIdx);
     });
-    badge.append(badgeText, badgeReplace, badgeDelete);
+    badge.append(badgeText);
+    if (!renderedFigure) badge.append(badgeReplace);
+    badge.append(badgeDelete);
 
     const handle = doc.createElement("div");
     Object.assign(handle.style, {
@@ -303,12 +426,14 @@ export function createSlideImageController(ctx) {
       boxShadow: "0 1px 3px rgba(0,0,0,0.3)"
     });
 
-    gizmoEl.append(badge, handle);
+    gizmoEl.append(badge);
+    if (!renderedFigure) gizmoEl.append(handle);
     doc.body.appendChild(gizmoEl);
     syncGizmoPosition(doc);
 
     // Drag to move
     gizmoEl.addEventListener("pointerdown", (e) => {
+      if (renderedFigure) return;
       if (e.target === handle) return;
       e.preventDefault();
       e.stopPropagation();
@@ -407,8 +532,28 @@ export function createSlideImageController(ctx) {
         imgIdx = fallbackImgIdx++;
       }
       if (imgIdx < 0) {
-        if (isRenderedFigureSrc(normSrc) && !img.getAttribute("title")) {
-          img.title = "Rendered figure — its size is set by the code chunk (#| fig-width / #| fig-height); edit the chunk in the text editor";
+        if (isRenderedFigureSrc(normSrc)) {
+          // Chunk-generated figure: no Markdown image to move/replace, but
+          // it can be selected and deleted (which removes its code chunk).
+          img.title = "Rendered figure — click to select; Delete removes the code chunk that generates it";
+          img.style.cursor = "pointer";
+          img.setAttribute("draggable", "false");
+          if (!img.dataset.qpsRenderedFigureBound) {
+            img.dataset.qpsRenderedFigureBound = "1";
+            img.addEventListener("pointerdown", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              selectImage(doc, img, slideIdx, -1, onSelect, { rendered: true });
+            });
+            // Dropping a file onto a rendered figure does not replace the
+            // chunk output; keep the drag from navigating the preview.
+            img.addEventListener("dragover", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            });
+          }
+        } else if (!img.getAttribute("title")) {
+          img.title = "Image with no matching Markdown source on this slide";
         }
         return;
       }

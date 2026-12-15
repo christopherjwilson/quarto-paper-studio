@@ -762,6 +762,7 @@ window.addEventListener("qps:edit-mermaid", (e) => {
 mountFormattingToolbar({
   container: document.getElementById("floating-toolbar"),
   getView: () => view,
+  previewFrame,
   onUploadImage: uploadAndInsertImage,
   onInsertCitation: insertCitationFromBib,
   onInsertCrossRef: insertCrossRefFromPicker,

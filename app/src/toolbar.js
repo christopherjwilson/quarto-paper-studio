@@ -2,9 +2,16 @@ import { appPrompt, appFigureInsertDialog } from "./dialogs.js";
 import { extractXrefs } from "./qmd-utils.js";
 // app/src/toolbar.js
 // Floating, selection-aware formatting toolbar (Notion-style).
+// Visibility is latched by the "surfaceActive" flag in mountFormattingToolbar:
+// it is set when pointer/keyboard focus lands on the editing surface (the
+// CodeMirror view, or the slide preview iframe in slide mode) and cleared by
+// an outside pointerdown or a mode change. The View ▸ Toolbar Position
+// preference (bottom | top | cursor) only decides placement, never visibility.
 // - Non-empty selection in the editor: full bar anchored above the selection.
-// - Collapsed cursor with editor focused: the full bar docked bottom-centre.
-// - Slide mode: a fixed dock at the top centre of the preview (editor is locked there).
+// - Collapsed cursor with the latch set: the full bar docked bottom-centre
+//   (or top / at cursor per the position preference).
+// - Slide mode: a fixed dock over the preview (editor is locked there),
+//   shown only while the latch is set.
 // Actions dispatch CodeMirror 6 transactions via the same helpers as before.
 
 function wrapSelection(view, before, after = before, placeholder = "text") {
@@ -107,7 +114,7 @@ const ICON = {
   trash: svg('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
-export function mountFormattingToolbar({ container, getView, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
+export function mountFormattingToolbar({ container, getView, previewFrame, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
   if (!container) return;
   container.classList.add("floating-toolbar");
   container.innerHTML = `
@@ -184,6 +191,11 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onIn
     slideInsertMenu?.classList.add("hidden");
     slideMenu?.classList.add("hidden");
   }
+
+  // Visibility latch (see file header): set by focus/pointer on the editing
+  // surface, cleared by an outside pointerdown or a mode change in sync().
+  let surfaceActive = false;
+  let lastModeKey = null;
 
   let pendingImageKind = "image";
   fileInput.addEventListener("change", () => {
@@ -422,12 +434,19 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onIn
   function sync() {
     const body = document.body;
     const slideMode = body.classList.contains("mode-slides");
+    const modeKey = slideMode ? "slides" : body.classList.contains("mode-preview") ? "preview" : "paper";
+    if (lastModeKey && lastModeKey !== modeKey) surfaceActive = false;
+    lastModeKey = modeKey;
 
     if (slideMode) {
       // Slide bar position follows View ▸ Toolbar Position, simplified:
       // Top -> top-centre dock; anything else (Bottom, At Cursor, unset)
       // -> bottom-centre dock. It never chases the selected block/cursor
       // in slide mode (the contextual block bar handles that layer).
+      if (!surfaceActive && !container.contains(document.activeElement)) {
+        hide();
+        return;
+      }
       container.classList.remove("hidden");
       container.classList.remove("is-slide-dock", "is-docked", "is-docked-top");
       container.style.left = "";
@@ -461,10 +480,13 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onIn
 
     const sel = view.state.selection.main;
     const hasSelection = sel.from !== sel.to;
-    const editorFocused = Boolean(view.hasFocus) || view.dom.contains(document.activeElement);
     const barFocused = container.contains(document.activeElement);
 
-    if (!hasSelection && !editorFocused && !barFocused) {
+    // The latch decides visibility (set by clicking/focusing the editor,
+    // cleared by clicking away); a selection alone no longer resurrects
+    // the bar. hasSelection below only chooses between floating-at-
+    // selection and docked placement.
+    if (!surfaceActive && !barFocused) {
       hide();
       return;
     }
@@ -508,16 +530,68 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onIn
   window.__qpsSyncFloatingToolbar = sync;
   container.__qpsSync = sync;
 
+  // Latch setters: pointerdown anywhere outside the editor view or this
+  // bar clears the latch; landing on the editor (mouse or keyboard focus)
+  // sets it. Capture phase so the latch is updated before CodeMirror
+  // handles the same event; the bar itself is exempt so its buttons/menus
+  // don't hide it mid-interaction. In slide mode the editing surface is
+  // the preview iframe, not the (locked) CodeMirror view, so editor
+  // focus there must not set the latch.
+  document.addEventListener("pointerdown", (e) => {
+    if (container.contains(e.target)) return;
+    // Slide-editing overlays live in the parent document too; using them
+    // (e.g. block bar Fragment/Delete) is not clicking away from the
+    // slide surface.
+    if (e.target.closest?.("#qps-block-bar, #qps-mermaid-overlay-bar, .qps-dialog")) return;
+    const view = getView();
+    const inEditor = Boolean(view && view.dom.contains(e.target));
+    surfaceActive = inEditor && !document.body.classList.contains("mode-slides");
+    requestAnimationFrame(sync);
+  }, true);
+  document.addEventListener("focusin", (e) => {
+    const view = getView();
+    if (view && view.dom.contains(e.target) && !document.body.classList.contains("mode-slides")) {
+      surfaceActive = true;
+      requestAnimationFrame(sync);
+    }
+  }, true);
+
+  // Slide surface: clicks/focus inside the preview iframe never reach the
+  // parent document listeners above, so watch the iframe window directly.
+  // Listening on the window (not the document) survives preview reloads,
+  // and the guard flag prevents duplicate bindings. In non-slide modes an
+  // iframe click counts as clicking away from the editor, hence assigning
+  // the boolean rather than only ever setting the latch.
+  function wirePreviewFrameSurface() {
+    if (!previewFrame) return;
+    let win = null;
+    try { win = previewFrame.contentWindow; } catch { return; }
+    if (!win || win.__qpsToolbarSurfaceBound) return;
+    win.__qpsToolbarSurfaceBound = true;
+    const markSurface = () => {
+      surfaceActive = document.body.classList.contains("mode-slides");
+      requestAnimationFrame(sync);
+    };
+    win.addEventListener("pointerdown", markSurface, true);
+    win.addEventListener("focusin", markSurface, true);
+  }
+  if (previewFrame) {
+    previewFrame.addEventListener("load", wirePreviewFrameSurface);
+    wirePreviewFrameSurface();
+  }
+
   document.addEventListener("selectionchange", () => requestAnimationFrame(sync));
   window.addEventListener("resize", () => requestAnimationFrame(sync));
   new MutationObserver(() => requestAnimationFrame(sync)).observe(document.body, {
     attributes: true,
     attributeFilter: ["class"]
   });
-  viewRootFocusWatch(getView, sync);
+  viewRootFocusWatch(getView, sync, () => {
+    if (!document.body.classList.contains("mode-slides")) surfaceActive = true;
+  });
 }
 
-function viewRootFocusWatch(getView, sync) {
+function viewRootFocusWatch(getView, sync, onSurfaceFocus) {
   // EditorView is created after mount; poll until available, then watch focus.
   let tries = 0;
   const timer = setInterval(() => {
@@ -529,6 +603,9 @@ function viewRootFocusWatch(getView, sync) {
       // Selection changes fired from keyboard navigation land here too.
       view.dom.addEventListener("keyup", () => requestAnimationFrame(sync));
       view.dom.addEventListener("mouseup", () => requestAnimationFrame(sync));
+      // Seed the visibility latch if the editor already has focus (e.g.
+      // autofocused before these listeners were attached).
+      if (view.hasFocus || view.dom.contains(document.activeElement)) onSurfaceFocus?.();
       requestAnimationFrame(sync);
       return;
     }

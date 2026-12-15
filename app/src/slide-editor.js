@@ -542,13 +542,17 @@ export function createSlideEditorController({
 
   const deleteSelectedBlock = async () => {
     await flushPendingEdits();
-    if (!selectedItem) {
+    // Capture before the confirm dialog: the dialog lives in the parent
+    // document, so pointerdown on its buttons must not be able to clear
+    // the selection out from under the deletion.
+    const item = selectedItem;
+    if (!item) {
       await appAlert({ title: "No Block Selected", message: "Click an image, text block, list, or callout on a slide first." });
-      return;
+      return false;
     }
     const { frontmatter, slides } = splitSlides(getQmd());
     const idx = getActiveContentSlideIndex(slides);
-    if (idx < 0 || !slides[idx]) return;
+    if (idx < 0 || !slides[idx]) return false;
 
     const ok = await appConfirm({
       title: "Delete Item",
@@ -556,30 +560,40 @@ export function createSlideEditorController({
       confirmLabel: "Delete",
       danger: true
     });
-    if (!ok) return;
+    if (!ok) {
+      // Opening the modal shifts focus out of the iframe, which may have
+      // cleared the selection via the click-away focusout handler.
+      // Restore it so Cancel leaves the popup as it was.
+      if (item.el && getIframeDoc()?.body.contains(item.el)) {
+        selectedItem = item;
+        showBlockBar();
+      }
+      return false;
+    }
 
-    if (selectedItem.type === "column") {
+    if (item.type === "column") {
       let c = 0;
       slides[idx] = slides[idx]
-        .replace(/:::\s*\{[^}]*\.column\b[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === selectedItem.index ? "" : f))
+        .replace(/:::\s*\{[^}]*\.column\b[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === item.index ? "" : f))
         .replace(/:{3,}\s*\{[^}]*\.columns\b[^}]*\}\s*:{3,}\n?/g, "")
         .trim();
-    } else if (selectedItem.type === "fenceddiv") {
-      slides[idx] = replaceNthStandaloneDiv(slides[idx], selectedItem.index, () => "").trim();
-    } else if (selectedItem.type === "paragraph") {
-      slides[idx] = replaceNthTopParagraph(slides[idx], selectedItem.index, "").trim();
-    } else if (selectedItem.type === "rawlist") {
-      slides[idx] = replaceNthRawList(slides[idx], selectedItem.index, "").trim();
-    } else if (selectedItem.type === "callout") {
+    } else if (item.type === "fenceddiv") {
+      slides[idx] = replaceNthStandaloneDiv(slides[idx], item.index, () => "").trim();
+    } else if (item.type === "paragraph") {
+      slides[idx] = replaceNthTopParagraph(slides[idx], item.index, "").trim();
+    } else if (item.type === "rawlist") {
+      slides[idx] = replaceNthRawList(slides[idx], item.index, "").trim();
+    } else if (item.type === "callout") {
       let c = 0;
-      slides[idx] = slides[idx].replace(/:::\s*\{[^}]*\.callout[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === selectedItem.index ? "" : f)).trim();
-    } else if (selectedItem.type === "image") {
-      await slideImages.deleteImageAt(idx, selectedItem.index);
+      slides[idx] = slides[idx].replace(/:::\s*\{[^}]*\.callout[^}]*\}\n[\s\S]*?\n:::\n?/g, (f) => (c++ === item.index ? "" : f)).trim();
+    } else if (item.type === "image") {
+      await slideImages.deleteImageAt(idx, item.index);
       selectedItem = null;
-      return;
+      return true;
     }
     selectedItem = null;
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
+    return true;
   };
 
   // Floating-bar Insert popover (slide variant): kinds mirror the old dock
@@ -805,6 +819,11 @@ export function createSlideEditorController({
     blockBarEl?.classList.remove("is-visible");
   };
 
+  const clearBlockSelection = () => {
+    selectedItem = null;
+    hideBlockBar();
+  };
+
   const ensureBlockBar = () => {
     if (blockBarEl) return blockBarEl;
     const bar = document.createElement("div");
@@ -820,8 +839,9 @@ export function createSlideEditorController({
       await toggleFragmentOnSelection();
     });
     bar.querySelector('[data-block-action="delete"]').addEventListener("click", async () => {
-      await deleteSelectedBlock();
-      hideBlockBar();
+      // Only hide on an actual deletion; Cancel restores the popup
+      // inside deleteSelectedBlock.
+      if (await deleteSelectedBlock()) hideBlockBar();
     });
     document.body.appendChild(bar);
     blockBarEl = bar;
@@ -1000,10 +1020,49 @@ export function createSlideEditorController({
         if (active) flushPendingEdits();
       });
     }
+    // Block-bar click-away: the popup must not outlive its selection. A
+    // pointerdown on non-editable slide area clears immediately (mirrors
+    // the image gizmo in slide-image.js); focusout covers keyboard /
+    // programmatic blur, deferred so a same-tick focus handler for the
+    // newly clicked block can re-select first. Deliberately not "blur":
+    // applyFormatCommand dispatches a synthetic blur after formatting
+    // from the floating toolbar, which must keep the popup.
+    if (!doc.__qpsBlockBarAwayBound) {
+      doc.__qpsBlockBarAwayBound = true;
+      doc.addEventListener("pointerdown", (e) => {
+        if (!active) return;
+        const el = selectedItem?.el;
+        if (!el || el.contains(e.target)) return;
+        if (e.target.closest?.("[contenteditable]")) return;
+        clearBlockSelection();
+      });
+      doc.addEventListener("focusout", () => {
+        setTimeout(() => {
+          if (!active || getIframeDoc() !== doc) return;
+          const el = selectedItem?.el;
+          if (!el) return;
+          const focusEl = doc.activeElement;
+          if (focusEl === el || (focusEl && el.contains(focusEl))) return;
+          clearBlockSelection();
+        }, 0);
+      });
+    }
     if (!parentFlushBound) {
       parentFlushBound = true;
-      document.addEventListener("pointerdown", () => {
-        if (active) flushPendingEdits();
+      document.addEventListener("pointerdown", (e) => {
+        if (!active) return;
+        flushPendingEdits();
+        // Clicking parent chrome is also clicking away from slide
+        // elements. The block bar and floating toolbar are exempt:
+        // pointerdown precedes click, so clearing there would drop the
+        // selection before Delete/Fragment/format could act on it.
+        // Modal dialogs (.qps-dialog: confirms/prompts opened by those
+        // actions) are exempt for the same reason — the selection must
+        // survive until the dialog resolves.
+        if (e.target.closest?.(".qps-dialog")) return;
+        if (blockBarEl?.contains(e.target)) return;
+        if (document.getElementById("floating-toolbar")?.contains(e.target)) return;
+        clearBlockSelection();
       }, true);
     }
 
@@ -1230,8 +1289,7 @@ export function createSlideEditorController({
     if (deck && !deck.__qpsSlideEventsBound) {
       deck.__qpsSlideEventsBound = true;
       deck.on("slidechanged", () => {
-        selectedItem = null;
-        hideBlockBar();
+        clearBlockSelection();
         mermaid.hideOverlayBar();
         slideImages.hideGizmo();
         captureSlideRestore();
