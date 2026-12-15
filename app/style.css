@@ -1839,28 +1839,10 @@ body.editor-fullscreen .cm-editor .cm-scroller {
   margin-top: 6px;
 }
 
-/* Compact Non-Blocking Git Popover & Progress Status */
-.git-popover {
-  position: fixed;
-  top: 76px;
-  right: 16px;
-  z-index: 40;
-  width: min(440px, calc(100vw - 32px));
-  pointer-events: auto;
-}
-
-.git-popover.hidden {
-  display: none;
-}
-
-.git-popover-card {
-  background: var(--bg, #ffffff);
-  color: var(--text, #1f2328);
-  border: 1px solid var(--border, #d0d7de);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-  padding: 12px 14px;
-}
+/* Compact Non-Blocking Git Popover & Progress Status.
+   The popover's layout (position/size/flex) lives in the single
+   consolidated block further below ("Git History Popover — layout");
+   only the progress banner base style stays here. */
 
 .git-progress {
   margin-bottom: 10px;
@@ -1894,19 +1876,7 @@ body.editor-fullscreen .cm-editor .cm-scroller {
 }
 
 
-/* Ensure Git Popover Renders Above Editor and Toolbar */
-#git-history-modal.git-popover {
-  position: fixed !important;
-  top: 72px !important;
-  right: 16px !important;
-  z-index: 9999 !important;
-  width: min(440px, calc(100vw - 32px));
-  display: block;
-}
-
-#git-history-modal.git-popover.hidden {
-  display: none !important;
-}
+/* (Git popover positioning: see the consolidated layout block below.) */
 
 /* On-Demand Preview Pane & Status Indicators */
 body:not(.mode-edit) #preview-pane {
@@ -2650,11 +2620,7 @@ dialog.qps-dialog::backdrop {
   border-color: #cf222e;
 }
 
-/* Git Diff Preview Window */
-.git-popover-card {
-  width: min(740px, 94vw) !important;
-  max-width: 94vw !important;
-}
+/* Git Diff Preview Window (card sizing: consolidated layout block below) */
 
 .git-diff-section {
   margin-bottom: 12px;
@@ -2800,15 +2766,20 @@ dialog.qps-dialog::backdrop {
 }
 
 
-/* Keep Git History Popover Fully Inside Viewport */
+/* Git History Popover — layout (single authoritative block).
+   Anchored top+bottom so the panel always fits the viewport height;
+   header/context/commit footer are pinned, and the Changes/History
+   tab panels share the remaining space (flex + min-height: 0) so the
+   revision history is never clipped off-screen. All sizes scale with
+   --ui-scale, like the appearance/meta modals. */
 #git-history-modal.git-popover {
-  position: fixed !important;
-  top: 46px !important;
-  right: 16px !important;
-  left: auto !important;
-  width: min(680px, calc(100vw - 32px)) !important;
-  max-width: calc(100vw - 32px) !important;
-  max-height: calc(100vh - 64px) !important;
+  position: fixed;
+  top: calc(var(--header-h, 74px) + 8px);
+  bottom: calc(12px * var(--ui-scale, 1));
+  right: 16px;
+  left: auto;
+  width: min(calc(680px * var(--ui-scale, 1)), calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   z-index: 1200;
@@ -2820,72 +2791,384 @@ dialog.qps-dialog::backdrop {
 }
 
 #git-history-modal .git-popover-card {
-  width: 100% !important;
-  max-width: 100% !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 100%;
   box-sizing: border-box;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg, #ffffff);
+  color: var(--text, #1f2328);
   border: 1px solid var(--border, #d0d7de);
   border-radius: 10px;
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  font-size: calc(13px * var(--ui-scale, 1));
 }
 
 #git-history-modal .modal-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: calc(12px * var(--ui-scale, 1));
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
   background: var(--surface, #f6f8fa);
   border-bottom: 1px solid var(--border, #d0d7de);
 }
 
 #git-history-modal .modal-header h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(15px * var(--ui-scale, 1));
   font-weight: 600;
 }
 
 #git-history-modal #btn-close-git-history {
-  border: 1px solid var(--border, #d0d7de);
-  background: var(--bg, #ffffff);
-  color: var(--text, #1f2328);
+  border: none;
+  background: transparent;
+  color: var(--muted, #59636e);
   border-radius: 6px;
-  width: 26px;
-  height: 26px;
-  font-size: 16px;
+  width: calc(28px * var(--ui-scale, 1));
+  height: calc(28px * var(--ui-scale, 1));
+  font-size: calc(17px * var(--ui-scale, 1));
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#git-history-modal #btn-close-git-history:hover {
+  background: var(--hover-bg, #eaeef2);
+  color: var(--text, #1f2328);
+}
+
+/* Pinned context: repo status, target path, progress. */
+#git-history-modal .git-context {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--ui-scale, 1));
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)) 0;
+}
+
+#git-history-modal .git-context-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(8px * var(--ui-scale, 1));
+  flex-wrap: wrap;
+}
+
+#git-history-modal .git-repo-status {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#git-history-modal .git-target-label {
+  margin: 0;
+  font-size: calc(12px * var(--ui-scale, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#git-history-modal .git-progress {
+  margin: 0;
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
 }
 
 /* main.js toggles .hidden on this button from the missing-rule count in
-   /git/status; .toolbar-btn has no .hidden rule of its own, so without
+   /git/status; .qps-dialog-btn has no .hidden rule of its own, so without
    this the class would have no visual effect. */
 #git-history-modal #btn-git-gitignore.hidden {
   display: none;
 }
 
-#git-history-modal .modal-body {
-  padding: 12px 14px;
-  overflow-y: auto;
+#git-history-modal #btn-git-gitignore {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
-#git-history-modal #git-commit-panel {
+/* Buttons inside the popover reuse the shared dialog-button style
+   (.qps-dialog-btn / .primary), scaled with the rest of the UI. */
+#git-history-modal .qps-dialog-btn {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+}
+
+#git-history-modal #btn-git-commit:hover {
+  background: var(--accent-hover, var(--accent, #0969da));
+  border-color: var(--accent-hover, var(--accent, #0969da));
+}
+
+/* Scrollable middle area: tab nav (pinned) + one visible panel. */
+#git-history-modal .git-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(8px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-view-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: calc(4px * var(--ui-scale, 1));
+  border-bottom: 1px solid var(--border, #d0d7de);
+  margin-bottom: calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-view-tabs.hidden {
+  display: none;
+}
+
+/* Same visual language as .sidebar-tab: muted inactive, accent
+   underline + tinted ground when active. */
+#git-history-modal .git-view-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted, #59636e);
+  padding: calc(7px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 600;
+  font-family: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+  white-space: nowrap;
+}
+
+#git-history-modal .git-view-tab:hover {
+  color: var(--text, #1f2328);
+}
+
+#git-history-modal .git-view-tab.active {
+  color: var(--accent, #0969da);
+  border-bottom-color: var(--accent, #0969da);
+  background: var(--bg, #ffffff);
+}
+
+#git-history-modal .git-tab-count {
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-weight: 700;
+  line-height: 1;
+  padding: calc(2px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
+  border-radius: 999px;
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #f6f8fa);
+  color: var(--muted, #59636e);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+#git-history-modal .git-tab-count.hidden {
+  display: none;
+}
+
+#git-history-modal .git-view-tab.active .git-tab-count {
+  border-color: var(--accent, #0969da);
+  color: var(--accent, #0969da);
+}
+
+#git-history-modal .git-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+#git-history-modal .git-panel.hidden {
+  display: none !important;
+}
+
+/* History panel: scope switch pinned, commit list owns the scroll. */
+#git-history-modal #git-panel-history {
+  overflow: hidden;
+}
+
+#git-history-modal .git-scope-tabs {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  margin-bottom: calc(10px * var(--ui-scale, 1));
+  padding: 2px;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  background: var(--surface, #f6f8fa);
+}
+
+#git-history-modal .git-scope-tab {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #59636e);
+  padding: calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#git-history-modal .git-scope-tab:hover {
+  color: var(--text, #1f2328);
+}
+
+#git-history-modal .git-scope-tab.active {
+  background: var(--bg, #ffffff);
+  color: var(--text, #1f2328);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+#git-history-modal #git-commit-list {
+  flex: 1 1 auto;
+  min-height: calc(80px * var(--ui-scale, 1));
+  overflow-y: auto;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-commit-row {
+  font-size: calc(13px * var(--ui-scale, 1));
+  padding: calc(8px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
+  gap: calc(12px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-commit-meta {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-commit-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  gap: calc(6px * var(--ui-scale, 1));
+  flex-shrink: 0;
+}
+
+#git-history-modal .git-scope-badge {
+  font-size: calc(11px * var(--ui-scale, 1));
+  padding: calc(2px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
+  border-radius: 999px;
+  border: 1px solid var(--border, #d0d7de);
+  color: var(--muted, #59636e);
+  white-space: nowrap;
+}
+
+#git-history-modal .git-scope-badge.is-milestone {
+  color: var(--accent, #0969da);
+  border-color: var(--accent, #0969da);
+}
+
+/* No-repo / no-document body states. */
+#git-history-modal .git-init-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-empty-state {
+  color: var(--muted, #57606a);
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  line-height: 1.5;
+  padding-top: calc(6px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-empty-state.hidden {
+  display: none;
+}
+
+/* Changes panel contents, scaled. The diff viewer keeps its own
+   scroll but is capped so deps/commit controls stay reachable. */
+#git-history-modal .git-diff-section {
+  margin-bottom: calc(12px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-unsaved-banner {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(7px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-diff-subheader {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  padding: calc(7px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-changed-files {
+  max-height: calc(88px * var(--ui-scale, 1));
+  padding: calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  gap: calc(5px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-file-pill {
+  font-size: calc(12px * var(--ui-scale, 1));
+  padding: calc(3px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-file-badge {
+  font-size: calc(10.5px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-diff-viewer {
+  font-size: calc(12px * var(--ui-scale, 1));
+  max-height: min(calc(240px * var(--ui-scale, 1)), 35vh);
+  padding: calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+}
+
+#git-history-modal .git-deps-section {
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  margin-bottom: 0;
+}
+
+/* Pinned commit footer, present on both tabs. */
+#git-history-modal .git-commit-panel {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  flex-wrap: wrap;
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  background: var(--surface, #f6f8fa);
+  border-top: 1px solid var(--border, #d0d7de);
+}
+
+#git-history-modal .git-commit-panel.hidden {
+  display: none !important;
 }
 
 #git-history-modal #git-commit-note {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
+  padding: calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-family: inherit;
+  color: var(--text, #1f2328);
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  outline: none;
 }
 
-#git-history-modal #btn-git-commit {
+#git-history-modal #git-commit-note:focus {
+  border-color: var(--accent, #0969da);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0969da) 22%, transparent);
+}
+
+#git-history-modal #btn-git-commit,
+#git-history-modal #btn-git-milestone {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -3583,9 +3866,7 @@ body.mode-slides #preview-pane {
   inset: var(--header-h, 74px) 0 0 0;
 }
 
-#git-history-modal.git-popover {
-  top: calc(var(--header-h, 74px) + 4px) !important;
-}
+/* Git popover top offset lives in its consolidated layout block. */
 
 #appearance-modal,
 #meta-modal {

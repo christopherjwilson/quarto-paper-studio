@@ -213,45 +213,56 @@
       <h2 id="git-history-title">Document Revision History (Local Git)</h2>
       <button type="button" id="btn-close-git-history" aria-label="Close">×</button>
     </div>
-    <div class="modal-body">
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
-        <div id="git-repo-status" style="font-size: 13px;"></div>
-        <button type="button" id="btn-git-gitignore" class="toolbar-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
+    <div class="git-context">
+      <div class="git-context-row">
+        <div id="git-repo-status" class="git-repo-status"></div>
+        <button type="button" id="btn-git-gitignore" class="qps-dialog-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
       </div>
       <div id="git-target-label" class="git-target-label"></div>
       <div id="git-progress-status" class="git-progress hidden" aria-live="polite"></div>
-      <div id="git-init-panel" class="hidden" style="margin-bottom: 14px;">
-        <button type="button" id="btn-git-init">Initialize Git Repository in Document Folder</button>
+    </div>
+    <div class="git-main">
+      <div id="git-view-tabs" class="git-view-tabs hidden" role="tablist" aria-label="Git panel view">
+        <button type="button" id="btn-git-view-changes" class="git-view-tab active" role="tab" aria-selected="true">Changes<span id="git-changes-count" class="git-tab-count hidden"></span></button>
+        <button type="button" id="btn-git-view-history" class="git-view-tab" role="tab" aria-selected="false">History<span id="git-history-count" class="git-tab-count hidden"></span></button>
       </div>
-      <div id="git-diff-section" class="git-diff-section hidden">
-        <div id="git-unsaved-banner" class="git-unsaved-banner hidden">
-          <span>Editor has unsaved changes not yet on disk.</span>
-          <button type="button" id="btn-git-save-refresh" class="toolbar-btn">Save &amp; Refresh Diff</button>
+      <section id="git-panel-changes" class="git-panel" aria-label="Working tree changes">
+        <div id="git-diff-section" class="git-diff-section hidden">
+          <div id="git-unsaved-banner" class="git-unsaved-banner hidden">
+            <span>Editor has unsaved changes not yet on disk.</span>
+            <button type="button" id="btn-git-save-refresh" class="qps-dialog-btn">Save &amp; Refresh Diff</button>
+          </div>
+          <div class="git-diff-subheader">
+            <span>Working Tree Changes</span>
+            <span id="git-diff-target-label" class="git-diff-target-label"></span>
+          </div>
+          <div id="git-changed-files" class="git-changed-files"></div>
+          <pre id="git-diff-viewer" class="git-diff-viewer" aria-label="Diff Preview"></pre>
         </div>
-        <div class="git-diff-subheader">
-          <span>Working Tree Changes</span>
-          <span id="git-diff-target-label" class="git-diff-target-label"></span>
+        <div id="git-deps-section" class="git-deps-section hidden">
+          <div class="git-deps-title">Referenced files with uncommitted changes</div>
+          <ul id="git-deps-list" class="git-deps-list"></ul>
+          <div id="git-deps-missing" class="git-deps-missing hidden"></div>
+          <label class="git-deps-include"><input type="checkbox" id="git-include-deps"> Include these referenced files in this revision</label>
+          <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Milestone for a full project snapshot.</div>
         </div>
-        <div id="git-changed-files" class="git-changed-files"></div>
-        <pre id="git-diff-viewer" class="git-diff-viewer" aria-label="Diff Preview"></pre>
+      </section>
+      <section id="git-panel-history" class="git-panel hidden" aria-label="Revision history">
+        <div id="git-history-tabs" class="git-scope-tabs">
+          <button type="button" id="btn-git-tab-file" class="git-scope-tab active">Document Revisions</button>
+          <button type="button" id="btn-git-tab-project" class="git-scope-tab">Project Timeline</button>
+        </div>
+        <div id="git-commit-list"></div>
+      </section>
+      <div id="git-init-panel" class="git-init-panel hidden">
+        <button type="button" id="btn-git-init" class="qps-dialog-btn">Initialize Git Repository in Document Folder</button>
       </div>
-      <div id="git-deps-section" class="git-deps-section hidden">
-        <div class="git-deps-title">Referenced files with uncommitted changes</div>
-        <ul id="git-deps-list" class="git-deps-list"></ul>
-        <div id="git-deps-missing" class="git-deps-missing hidden"></div>
-        <label class="git-deps-include"><input type="checkbox" id="git-include-deps"> Include these referenced files in this revision</label>
-        <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Milestone for a full project snapshot.</div>
-      </div>
-      <div id="git-commit-panel" class="hidden" style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
-        <input type="text" id="git-commit-note" placeholder="Optional revision or milestone note (timestamp added automatically)" style="flex: 1; min-width: 200px; padding: 6px 8px;" />
-        <button type="button" id="btn-git-commit" title="Stage and commit only the active .qmd file">Commit Revision</button>
-        <button type="button" id="btn-git-milestone" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Milestone</button>
-      </div>
-      <div id="git-history-tabs" class="hidden" style="display: flex; gap: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--border, #d0d7de); padding-bottom: 6px;">
-        <button type="button" id="btn-git-tab-file" class="toolbar-btn active" style="font-weight: 600;">Document Revisions</button>
-        <button type="button" id="btn-git-tab-project" class="toolbar-btn">Project Timeline</button>
-      </div>
-      <div id="git-commit-list" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px;"></div>
+      <div id="git-empty-state" class="git-empty-state hidden"></div>
+    </div>
+    <div id="git-commit-panel" class="git-commit-panel hidden">
+      <input type="text" id="git-commit-note" placeholder="Optional revision or milestone note (timestamp added automatically)" />
+      <button type="button" id="btn-git-commit" class="qps-dialog-btn primary" title="Stage and commit only the active .qmd file">Commit Revision</button>
+      <button type="button" id="btn-git-milestone" class="qps-dialog-btn" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Milestone</button>
     </div>
   </div>
 </div>

@@ -1619,10 +1619,9 @@ quitBtn?.addEventListener("click", async () => {
   if (!(await appConfirm({ title: "Quit Quarto Paper Studio", message, confirmLabel: "Quit", danger: true }))) return;
   await fetch(`${API_BASE}/shutdown`, { method: "POST" }).catch(() => {});
   statusEl.textContent = "Quitting…";
-  // The Git modal sits above the stopped overlay (z-index 9999 !important
-  // vs 2000), so close it explicitly or it remains visible and interactive.
-  gitModal?.classList.add("hidden");
-  if (gitModal) gitModal.style.display = "none";
+  // The Git popover sits above the stopped overlay, so close it
+  // explicitly or it remains visible and interactive.
+  closeGitPanel();
   stoppedOverlay.classList.remove("hidden");
 });
 
@@ -1665,6 +1664,14 @@ const gitDepsSectionEl = document.getElementById("git-deps-section");
 const gitDepsListEl = document.getElementById("git-deps-list");
 const gitDepsMissingEl = document.getElementById("git-deps-missing");
 const gitIncludeDepsEl = document.getElementById("git-include-deps");
+const gitViewTabsEl = document.getElementById("git-view-tabs");
+const gitPanelChangesEl = document.getElementById("git-panel-changes");
+const gitPanelHistoryEl = document.getElementById("git-panel-history");
+const gitViewChangesBtn = document.getElementById("btn-git-view-changes");
+const gitViewHistoryBtn = document.getElementById("btn-git-view-history");
+const gitChangesCountEl = document.getElementById("git-changes-count");
+const gitHistoryCountEl = document.getElementById("git-history-count");
+const gitEmptyStateEl = document.getElementById("git-empty-state");
 
 // The popover always describes the ACTIVE document tab (it refreshes on
 // tab switch while open). Per-document UI state is keyed by tab path, and
@@ -1675,13 +1682,64 @@ let gitDepsRefreshSeq = 0;
 let lastGitRefreshTabPath = null;
 let gitOpInFlight = false;
 let gitIdentityOk = true;
+// Main popover view: "changes" (diff + deps) or "history" (revisions).
+// Session-only; defaults to Changes where the commit flow starts.
+let gitPanelView = "changes";
 const selectedGitDiffFileByPath = new Map();
 const gitHistoryScopeByPath = new Map();
 
 function isGitPanelOpen() {
   const panel = document.getElementById("git-history-modal");
   if (!panel) return false;
-  return !panel.classList.contains("hidden") && panel.style.display !== "none";
+  return !panel.classList.contains("hidden");
+}
+
+// The popover's position/size/display are owned entirely by CSS
+// (.git-popover in style.css); JS only toggles the .hidden class.
+function openGitPanel() {
+  gitModal?.classList.remove("hidden");
+}
+
+function closeGitPanel() {
+  gitModal?.classList.add("hidden");
+}
+
+function setGitTabCount(el, count) {
+  if (!el) return;
+  el.textContent = count > 0 ? String(count) : "";
+  el.classList.toggle("hidden", !(count > 0));
+}
+
+function setGitPanelView(view) {
+  gitPanelView = view === "history" ? "history" : "changes";
+  const isHistory = gitPanelView === "history";
+  gitPanelChangesEl?.classList.toggle("hidden", isHistory);
+  gitPanelHistoryEl?.classList.toggle("hidden", !isHistory);
+  gitViewChangesBtn?.classList.toggle("active", !isHistory);
+  gitViewHistoryBtn?.classList.toggle("active", isHistory);
+  gitViewChangesBtn?.setAttribute("aria-selected", String(!isHistory));
+  gitViewHistoryBtn?.setAttribute("aria-selected", String(isHistory));
+}
+
+// Which body area the popover shows: "none" (no document), "init"
+// (no repository yet), or "tabs" (Changes/History + pinned commit
+// footer). The repo-status line and progress message stay pinned
+// above this area in every mode.
+function applyGitPanelMode(mode, emptyText = "") {
+  const showTabs = mode === "tabs";
+  gitViewTabsEl?.classList.toggle("hidden", !showTabs);
+  gitCommitPanel?.classList.toggle("hidden", !showTabs);
+  gitInitPanel?.classList.toggle("hidden", mode !== "init");
+  if (gitEmptyStateEl) {
+    gitEmptyStateEl.textContent = emptyText;
+    gitEmptyStateEl.classList.toggle("hidden", !emptyText);
+  }
+  if (showTabs) {
+    setGitPanelView(gitPanelView);
+  } else {
+    gitPanelChangesEl?.classList.add("hidden");
+    gitPanelHistoryEl?.classList.add("hidden");
+  }
 }
 
 function updateGitUnsavedBanner(tabArg) {
@@ -1799,6 +1857,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
   const gitTab = activeTab();
   if (!gitTab) {
     diffSection.classList.add("hidden");
+    setGitTabCount(gitChangesCountEl, 0);
     return;
   }
   const tabPath = gitTab.path;
@@ -1817,6 +1876,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
     updateGitUnsavedBanner(gitTab);
     if (!res.ok || !data.isRepo) {
       diffSection.classList.add("hidden");
+      setGitTabCount(gitChangesCountEl, 0);
       return;
     }
 
@@ -1830,6 +1890,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
 
     changedFilesEl.innerHTML = "";
     const files = data.changedFiles || [];
+    setGitTabCount(gitChangesCountEl, files.length);
     for (const f of files) {
       const pill = document.createElement("button");
       pill.type = "button";
@@ -1914,14 +1975,10 @@ function syncGitHistoryTabUI(scopeArg = null) {
   const tabFile = document.getElementById("btn-git-tab-file");
   const tabProject = document.getElementById("btn-git-tab-project");
   if (tabFile) {
-    const isFile = scope === "file";
-    tabFile.classList.toggle("active", isFile);
-    tabFile.style.fontWeight = isFile ? "600" : "400";
+    tabFile.classList.toggle("active", scope === "file");
   }
   if (tabProject) {
-    const isProj = scope === "project";
-    tabProject.classList.toggle("active", isProj);
-    tabProject.style.fontWeight = isProj ? "600" : "400";
+    tabProject.classList.toggle("active", scope === "project");
   }
 }
 
@@ -1952,8 +2009,7 @@ async function restoreGitRevision(c, sourceTabId) {
   }
   replaceTabContent(curTab, rData.content);
   renderTabs();
-  gitModal?.classList.add("hidden");
-  if (gitModal) gitModal.style.display = "none";
+  closeGitPanel();
 }
 
 async function refreshGitHistoryModal(skipDiffRefresh = false) {
@@ -1977,18 +2033,16 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     gitTargetLabelEl.textContent = gitTab
       ? `${gitTab.path.split("/").pop()} — ${gitTab.projectDir || deriveWorkspaceDir(gitTab.path)}`
       : "No document open";
+    gitTargetLabelEl.title = gitTargetLabelEl.textContent;
   }
 
   gitStatusEl.textContent = "Checking repository status...";
   gitCommitList.innerHTML = "";
   const diffSection = document.getElementById("git-diff-section");
-  const tabsEl = document.getElementById("git-history-tabs");
   if (!gitTab) {
     gitStatusEl.textContent = "Open or create a .qmd document first.";
-    gitInitPanel?.classList.add("hidden");
-    gitCommitPanel?.classList.add("hidden");
+    applyGitPanelMode("none", "Open or create a .qmd document first.");
     document.getElementById("btn-git-gitignore")?.classList.add("hidden");
-    tabsEl?.classList.add("hidden");
     diffSection?.classList.add("hidden");
     gitDepsSectionEl?.classList.add("hidden");
     return;
@@ -2000,25 +2054,20 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
     if (!st.hasDoc) {
       gitStatusEl.textContent = "Open or create a .qmd document first.";
-      gitInitPanel?.classList.add("hidden");
-      gitCommitPanel?.classList.add("hidden");
+      applyGitPanelMode("none", "Open or create a .qmd document first.");
       gitIgnoreBtn?.classList.add("hidden");
-      tabsEl?.classList.add("hidden");
       diffSection?.classList.add("hidden");
       gitDepsSectionEl?.classList.add("hidden");
       return;
     }
     if (!st.isRepo) {
       gitStatusEl.textContent = `No Git repository found in ${st.repoRoot || "the document folder"}.`;
-      gitInitPanel?.classList.remove("hidden");
-      gitCommitPanel?.classList.add("hidden");
+      applyGitPanelMode("init", "Initialize a local repository above to start recording timestamped commits.");
       gitIgnoreBtn?.classList.add("hidden");
-      tabsEl?.classList.add("hidden");
       diffSection?.classList.add("hidden");
       gitDepsSectionEl?.classList.add("hidden");
       gitIdentityOk = true;
       syncGitButtons();
-      gitCommitList.textContent = "Initialize a local repository above to start recording timestamped commits.";
       return;
     }
     gitIdentityOk = st.hasIdentity !== false;
@@ -2026,8 +2075,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     gitStatusEl.textContent = gitIdentityOk
       ? `Git repository detected: ${st.repoRoot}`
       : `Git repository detected: ${st.repoRoot} — Git identity (user.name/user.email) is not configured; commits are disabled.`;
-    gitInitPanel?.classList.add("hidden");
-    gitCommitPanel?.classList.remove("hidden");
+    applyGitPanelMode("tabs");
     const gitignoreMissingCount = Number(st.gitignoreMissingCount || 0);
     if (gitIgnoreBtn) {
       gitIgnoreBtn.textContent = gitignoreMissingCount > 0
@@ -2035,7 +2083,6 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
         : "Update .gitignore";
       gitIgnoreBtn.classList.toggle("hidden", gitignoreMissingCount <= 0);
     }
-    tabsEl?.classList.remove("hidden");
     const scope = currentGitScope(tabPath);
     syncGitHistoryTabUI(scope);
 
@@ -2050,6 +2097,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     const hist = await histRes.json();
     if (isStale()) return;
     const commits = hist.commits || [];
+    setGitTabCount(gitHistoryCountEl, commits.length);
     if (!commits.length) {
       gitCommitList.textContent = scope === "project"
         ? "No commits recorded yet in this project."
@@ -2072,6 +2120,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
 
       const restoreBtn = document.createElement("button");
       restoreBtn.type = "button";
+      restoreBtn.className = "qps-dialog-btn git-restore-btn";
       restoreBtn.textContent = "Restore";
       restoreBtn.addEventListener("click", () => restoreGitRevision(c, gitTab.id));
 
@@ -2079,17 +2128,10 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
         row.appendChild(restoreBtn);
       } else {
         const badge = document.createElement("span");
+        badge.className = "git-scope-badge" + (c.isMilestone ? " is-milestone" : "");
         badge.textContent = c.isMilestone ? "Milestone" : "Project";
-        badge.style.fontSize = "11px";
-        badge.style.padding = "2px 7px";
-        badge.style.borderRadius = "999px";
-        badge.style.border = "1px solid var(--border, #d0d7de)";
-        badge.style.color = c.isMilestone ? "var(--accent, #0969da)" : "var(--muted, #57606a)";
-        badge.style.whiteSpace = "nowrap";
         const actions = document.createElement("div");
-        actions.style.display = "flex";
-        actions.style.gap = "6px";
-        actions.style.alignItems = "center";
+        actions.className = "git-commit-actions";
         actions.appendChild(badge);
         actions.appendChild(restoreBtn);
         row.appendChild(actions);
@@ -2104,10 +2146,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
 }
 
 if (gitCloseBtn && gitModal) {
-  gitCloseBtn.addEventListener("click", () => {
-    gitModal.classList.add("hidden");
-    gitModal.style.display = "none";
-  });
+  gitCloseBtn.addEventListener("click", () => closeGitPanel());
 }
 
 if (gitInitBtn) {
@@ -2216,10 +2255,19 @@ async function runGitCommit(scope) {
     }
     if (!data.noChanges && gitCommitNote) gitCommitNote.value = "";
     setCurrentGitScope(gitTab.path, scope === "project" ? "project" : "file");
+    // Show the new revision in the History tab so the commit is visible.
+    if (!data.noChanges) setGitPanelView("history");
     await refreshGitHistoryModal();
   } finally {
     setGitOperationInFlight(false);
   }
+}
+
+if (gitViewChangesBtn) {
+  gitViewChangesBtn.addEventListener("click", () => setGitPanelView("changes"));
+}
+if (gitViewHistoryBtn) {
+  gitViewHistoryBtn.addEventListener("click", () => setGitPanelView("history"));
 }
 
 const gitTabFileBtn = document.getElementById("btn-git-tab-file");
@@ -2268,25 +2316,19 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   e.stopPropagation();
 
-  panel.classList.add("git-popover");
-  panel.style.position = "fixed";
-  panel.style.top = "72px";
-  panel.style.right = "16px";
-  panel.style.zIndex = "9999";
-  panel.style.width = "min(440px, calc(100vw - 32px))";
-
   if (closeBtn) {
-    panel.classList.add("hidden");
-    panel.style.display = "none";
+    closeGitPanel();
     return;
   }
 
   const wasOpen = isGitPanelOpen();
-  panel.classList.toggle("hidden", wasOpen);
-  panel.style.display = wasOpen ? "none" : "block";
-
-  if (!wasOpen && typeof refreshGitHistoryModal === "function") {
-    refreshGitHistoryModal();
+  if (wasOpen) {
+    closeGitPanel();
+  } else {
+    openGitPanel();
+    if (typeof refreshGitHistoryModal === "function") {
+      refreshGitHistoryModal();
+    }
   }
 }, true);
 
