@@ -629,6 +629,45 @@ export function createApiServer({
         return;
       }
 
+      if (req.method === "GET" && reqUrl.pathname === "/rendered-figures") {
+        const target = docTargetFromPath(reqUrl.searchParams.get("path"));
+        if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
+        const { qmdPath } = target;
+        if (!qmdPath) { sendJson(res, 200, { figures: {}, stamp: 0 }, origin); return; }
+        const base = path.basename(qmdPath, path.extname(qmdPath));
+        const dirName = `${base}_files/figure-html`;
+        const absDir = path.join(path.dirname(qmdPath), dirName);
+        const grouped = new Map();
+        let stamp = 0;
+        let names = [];
+        try {
+          names = await fs.readdir(absDir);
+        } catch {
+          names = [];
+        }
+        for (const name of names) {
+          const m = name.match(/^(.+)-(\d+)\.(png|svg|jpg|jpeg|gif|webp)$/i);
+          if (!m) continue;
+          try {
+            const st = await fs.stat(path.join(absDir, name));
+            if (!st.isFile()) continue;
+            stamp = Math.max(stamp, Math.floor(st.mtimeMs));
+          } catch {
+            continue;
+          }
+          const label = m[1];
+          if (!grouped.has(label)) grouped.set(label, []);
+          grouped.get(label).push({ idx: Number(m[2]), rel: `${dirName}/${name}` });
+        }
+        const figures = {};
+        for (const [label, items] of grouped) {
+          items.sort((a, b) => a.idx - b.idx);
+          figures[label] = items.map((i) => i.rel);
+        }
+        sendJson(res, 200, { figures, stamp }, origin);
+        return;
+      }
+
       if (req.method === "POST" && reqUrl.pathname === "/upload-image") {
         const body = await readJsonBody(req);
         const target = docTargetFromPath(body.path);

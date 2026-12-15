@@ -15,7 +15,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
 import { livePreviewPlugin, yamlFoldField } from "./live-preview.js";
-import { bibEntriesField, blockWidgetsField, inlineWidgetsPlugin, blockMeasurePlugin, expandedBlockNavKeymap, expandedBlockClickHandler } from "./rich-widgets.js";
+import { bibEntriesField, renderedFiguresField, blockWidgetsField, inlineWidgetsPlugin, blockMeasurePlugin, expandedBlockNavKeymap, expandedBlockClickHandler } from "./rich-widgets.js";
 
 const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "700", color: "var(--heading-color, var(--text))" },
@@ -32,6 +32,7 @@ export const RICH_EXTENSIONS = [
   livePreviewPlugin,
   yamlFoldField,
   bibEntriesField,
+  renderedFiguresField,
   blockWidgetsField,
   blockMeasurePlugin,
   expandedBlockNavKeymap,

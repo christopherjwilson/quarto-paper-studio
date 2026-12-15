@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { createQuartoEditor, createQuartoEditorState, editableCompartment, richCompartment, RICH_EXTENSIONS } from "./editor.js";
 import { createSlideEditorController, isRevealJsDocument } from "./slide-editor.js";
 import { openMermaidDesignerModal, findMermaidBlockAtPos } from "./mermaid-designer.js";
-import { setBibEntriesEffect } from "./rich-widgets.js";
+import { setBibEntriesEffect, setRenderedFiguresEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
@@ -20,6 +20,7 @@ let slideEditor = null;
 let modeIndex = 1;
 let savedContent = "";
 let bibEntries = [];
+let renderedFigures = { figures: {}, stamp: 0 };
 let view = null;
 
 // --- Tabbed documents (same-workspace scope) ---
@@ -184,6 +185,9 @@ function setMode(idx) {
         richCompartment.reconfigure(mode === "source" ? [] : RICH_EXTENSIONS)
       ]
     });
+    // Returning from Source mode recreates the rich fields; restore the
+    // rendered-figure map for this tab's code chunks.
+    if (mode !== "source" && tab) refreshRenderedFigures(tab.id);
     requestAnimationFrame(() => view.requestMeasure());
   }
 
@@ -225,6 +229,27 @@ async function refreshBibEntries(tabId) {
     }
   } catch {
     // Ignore if no bibliography is configured
+  }
+}
+
+async function refreshRenderedFigures(tabId) {
+  const tab = tabId ? findTab(tabId) : activeTab();
+  if (!tab) return;
+  try {
+    const res = await fetch(`${API_BASE}/rendered-figures?path=${encodeURIComponent(tab.path)}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const next = { figures: data.figures || {}, stamp: data.stamp || 0 };
+    tab.renderedFigures = next;
+    if (tab.id === activeTabId) {
+      renderedFigures = next;
+      if (view) {
+        view.dispatch({ effects: setRenderedFiguresEffect.of(next) });
+        tab.state = view.state;
+      }
+    }
+  } catch {
+    // Ignore — no rendered figures on disk yet
   }
 }
 
@@ -744,6 +769,7 @@ function deactivateActiveTab() {
   tab.state = view.state;
   tab.savedContent = savedContent;
   tab.bibEntries = bibEntries;
+  tab.renderedFigures = renderedFigures;
   tab.previewState = { ...previewState };
   tab.loadedPreviewUrl = loadedPreviewUrl;
   tab.modeIndex = modeIndex;
@@ -795,6 +821,7 @@ async function activateTab(tabId, opts = {}) {
   workspaceDir = target.workspaceDir || workspaceDir || deriveWorkspaceDir(target.path);
   savedContent = target.savedContent || "";
   bibEntries = target.bibEntries || [];
+  renderedFigures = target.renderedFigures || { figures: {}, stamp: 0 };
   previewState = { ...defaultPreviewState(), ...(target.previewState || {}) };
   loadedPreviewUrl = target.loadedPreviewUrl || null;
 
@@ -840,6 +867,7 @@ async function activateTab(tabId, opts = {}) {
   renderTabs();
   if (typeof updatePreviewIndicators === "function") updatePreviewIndicators();
   refreshBibEntries(target.id);
+  refreshRenderedFigures(target.id);
   syncServerActiveTab(target);
   if (typeof preloadExistingPreviewInBackground === "function") {
     preloadExistingPreviewInBackground(seq);
@@ -856,6 +884,8 @@ async function activateTab(tabId, opts = {}) {
 function reloadTabContent(tab, content) {
   if (!tab) return;
   tab.savedContent = content || "";
+  tab.renderedFigures = { figures: {}, stamp: 0 };
+  if (tab.id === activeTabId) renderedFigures = tab.renderedFigures;
   tab.previewState = defaultPreviewState();
   tab.loadedPreviewUrl = null;
   tab.scrollTop = 0;
@@ -960,6 +990,7 @@ async function openTabFromResponse(data, opts = {}) {
     workspaceDir: workspaceDir || docDir,
     savedContent: data.content || "",
     bibEntries: [],
+    renderedFigures: { figures: {}, stamp: 0 },
     previewState: defaultPreviewState(),
     loadedPreviewUrl: null,
     scrollTop: 0,
@@ -2597,6 +2628,7 @@ async function renderDocument({ openPreviewIfHidden = false, tabId = undefined }
       }
     }
     renderTabs();
+    await refreshRenderedFigures(tab.id);
   } catch (err) {
     tab.previewState = { ...(tab.previewState || defaultPreviewState()), isRendering: false };
     if (err.isBusy) {

@@ -25,6 +25,27 @@ export const bibEntriesField = StateField.define({
   }
 });
 
+// Map of chunk label -> rendered figure files (relative srcs like
+// "doc_files/figure-html/fig-plot-1.png"), refreshed after each render.
+export const setRenderedFiguresEffect = StateEffect.define();
+
+export const renderedFiguresField = StateField.define({
+  create() {
+    return { figures: {}, stamp: 0 };
+  },
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setRenderedFiguresEffect)) {
+        return {
+          figures: (effect.value && effect.value.figures) || {},
+          stamp: (effect.value && effect.value.stamp) || 0
+        };
+      }
+    }
+    return value;
+  }
+});
+
 function selectionOverlaps(selection, from, to) {
   for (const range of selection.ranges) {
     if (range.from <= to && range.to >= from) return true;
@@ -428,41 +449,52 @@ class MathWidget extends WidgetType {
 }
 
 class CodeChunkWidget extends WidgetType {
-  constructor(langLabel, chunkLabel, lineCount, pos) {
+  constructor(langLabel, chunkLabel, lineCount, pos, figureSrcs = [], figureStamp = 0, caption = "") {
     super();
     this.langLabel = langLabel;
     this.chunkLabel = chunkLabel;
     this.lineCount = lineCount;
     this.pos = pos;
+    this.figureSrcs = Array.isArray(figureSrcs) ? figureSrcs : [];
+    this.figureStamp = figureStamp || 0;
+    this.caption = caption || "";
   }
   eq(other) {
     return (
       other.langLabel === this.langLabel &&
       other.chunkLabel === this.chunkLabel &&
       other.lineCount === this.lineCount &&
-      other.pos === this.pos
+      other.pos === this.pos &&
+      other.figureStamp === this.figureStamp &&
+      other.caption === this.caption &&
+      JSON.stringify(other.figureSrcs) === JSON.stringify(this.figureSrcs)
     );
   }
   toDOM(view) {
+    const hasFigures = this.figureSrcs.length > 0;
     const wrap = document.createElement("div");
-    wrap.className = "cm-rich-chunk";
+    wrap.className = "cm-rich-chunk" + (hasFigures ? " cm-rich-chunk-figure" : "");
+
+    const header = document.createElement("div");
+    header.className = "cm-rich-chunk-header";
+    wrap.appendChild(header);
 
     const badge = document.createElement("span");
     badge.className = "cm-rich-chunk-badge";
     badge.textContent = this.langLabel;
-    wrap.appendChild(badge);
+    header.appendChild(badge);
 
     if (this.chunkLabel) {
       const lbl = document.createElement("span");
       lbl.className = "cm-rich-chunk-label";
       lbl.textContent = this.chunkLabel;
-      wrap.appendChild(lbl);
+      header.appendChild(lbl);
     }
 
     const meta = document.createElement("span");
     meta.className = "cm-rich-chunk-meta";
     meta.textContent = `${this.lineCount} line${this.lineCount === 1 ? "" : "s"} — click to edit`;
-    wrap.appendChild(meta);
+    header.appendChild(meta);
 
     if (String(this.langLabel || "").toLowerCase() === "mermaid") {
       const editDiagBtn = document.createElement("button");
@@ -476,7 +508,32 @@ class CodeChunkWidget extends WidgetType {
         e.stopPropagation();
         window.dispatchEvent(new CustomEvent("qps:edit-mermaid", { detail: { pos: this.pos } }));
       });
-      wrap.appendChild(editDiagBtn);
+      header.appendChild(editDiagBtn);
+    }
+
+    if (hasFigures) {
+      const figWrap = document.createElement("div");
+      figWrap.className = "cm-rich-code-figures";
+      for (const src of this.figureSrcs) {
+        const img = document.createElement("img");
+        img.className = "cm-rich-code-figure-preview";
+        const encoded = src.split("/").map(encodeURIComponent).join("/");
+        img.src = `/preview/${encoded}${this.figureStamp ? `?v=${this.figureStamp}` : ""}`;
+        img.alt = this.caption || this.chunkLabel || src;
+        img.title = "Rendered figure — click to edit the chunk";
+        img.onerror = () => {
+          img.remove();
+          if (!figWrap.querySelector("img")) figWrap.remove();
+        };
+        figWrap.appendChild(img);
+      }
+      if (figWrap.childNodes.length > 0) wrap.appendChild(figWrap);
+      if (this.caption) {
+        const cap = document.createElement("div");
+        cap.className = "cm-rich-code-figure-caption";
+        cap.textContent = this.caption;
+        wrap.appendChild(cap);
+      }
     }
 
     wrap.addEventListener("mousedown", (e) => {
@@ -916,18 +973,38 @@ function buildBlockWidgets(state) {
           if (headerLabelMatch) {
             chunkLabel = headerLabelMatch[1];
           }
+          let figCaption = "";
           for (let r = lineNo + 1; r < endLineNo; r++) {
-            const optMatch = doc.line(r).text.trim().match(/^#\|\s*label:\s*["']?([^"'\s#]+)["']?/);
+            const trimmedLine = doc.line(r).text.trim();
+            const optMatch = trimmedLine.match(/^#\|\s*label:\s*["']?([^"'\s#]+)["']?/);
             if (optMatch) {
               chunkLabel = optMatch[1];
-              break;
+            }
+            const capMatch = trimmedLine.match(/^#\|\s*fig-cap\s*:\s*(.+)$/);
+            if (capMatch && !figCaption) {
+              let cap = capMatch[1].trim();
+              if ((cap.startsWith('"') && cap.endsWith('"')) || (cap.startsWith("'") && cap.endsWith("'"))) {
+                cap = cap.slice(1, -1);
+              }
+              figCaption = cap.trim();
+            }
+          }
+          let figureSrcs = [];
+          let figureStamp = 0;
+          if (chunkLabel && chunkLabel.startsWith("fig-")) {
+            try {
+              const rendered = state.field(renderedFiguresField);
+              figureSrcs = (rendered && rendered.figures && rendered.figures[chunkLabel]) || [];
+              figureStamp = (rendered && rendered.stamp) || 0;
+            } catch {
+              figureSrcs = [];
             }
           }
           const innerLines = Math.max(0, endLineNo - lineNo - 1);
           builder.add(
             from,
             to,
-            Decoration.replace({ widget: new CodeChunkWidget(langLabel, chunkLabel, innerLines, getInnerEditPos(doc, from, to)), block: true })
+            Decoration.replace({ widget: new CodeChunkWidget(langLabel, chunkLabel, innerLines, getInnerEditPos(doc, from, to), figureSrcs, figureStamp, figCaption), block: true })
           );
         }
         lineNo = endLineNo + 1;
@@ -1159,7 +1236,13 @@ export const blockWidgetsField = StateField.define({
     return buildBlockWidgets(state);
   },
   update(decos, tr) {
-    if (tr.docChanged || tr.selection) return buildBlockWidgets(tr.state);
+    if (
+      tr.docChanged ||
+      tr.selection ||
+      tr.effects.some((e) => e.is(setRenderedFiguresEffect))
+    ) {
+      return buildBlockWidgets(tr.state);
+    }
     return decos;
   },
   provide: (f) => EditorView.decorations.from(f)
