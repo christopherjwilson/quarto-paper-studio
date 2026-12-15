@@ -2892,6 +2892,26 @@ dialog.qps-dialog::backdrop {
   overflow-wrap: anywhere;
 }
 
+#git-history-modal .git-scope-warning {
+  font-size: calc(12px * var(--ui-scale, 1));
+  margin-top: calc(6px * var(--ui-scale, 1));
+  padding: calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(6px * var(--ui-scale, 1));
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  overflow-wrap: anywhere;
+}
+
+#git-history-modal .git-scope-warning.is-warning {
+  background: color-mix(in srgb, #d4a72c 18%, var(--surface, #f6f8fa));
+  border-color: color-mix(in srgb, #d4a72c 55%, var(--border, #d0d7de));
+}
+
+#git-history-modal .git-scope-warning.hidden {
+  display: none;
+}
+
 #git-history-modal .git-target-label {
   margin: 0;
   font-size: calc(12px * var(--ui-scale, 1));

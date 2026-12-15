@@ -1806,6 +1806,7 @@ const gitStatusWindowEl = document.getElementById("git-status-window");
 const gitOverviewDocDotEl = document.getElementById("git-overview-doc-dot");
 const gitOverviewDocTextEl = document.getElementById("git-overview-doc-text");
 const gitStatusOverviewEl = document.getElementById("git-status-overview");
+const gitScopeWarningEl = document.getElementById("git-scope-warning");
 
 // The popover always describes the ACTIVE document tab (it refreshes on
 // tab switch while open). Per-document UI state is keyed by tab path, and
@@ -1816,6 +1817,10 @@ let gitDepsRefreshSeq = 0;
 let lastGitRefreshTabPath = null;
 let gitOpInFlight = false;
 let gitIdentityOk = true;
+// True when the active doc is a sub-project whose rendered output goes
+// outside its folder (server-side guardrail): milestone commits and
+// .gitignore sync are disabled; use RStudio/Git for complete commits.
+let gitMilestoneGuarded = false;
 // Main popover view: "changes" (diff + deps) or "history" (revisions).
 // Session-only; defaults to Changes where the commit flow starts.
 let gitPanelView = "changes";
@@ -2010,13 +2015,31 @@ function setCurrentGitScope(tabPath, scope) {
 
 function syncGitButtons() {
   const disabled = gitOpInFlight || !gitIdentityOk;
-  for (const btn of [gitCommitBtn, gitMilestoneBtn, gitInitBtn]) {
-    if (btn) btn.disabled = disabled;
-  }
+  if (gitCommitBtn) gitCommitBtn.disabled = disabled;
+  if (gitMilestoneBtn) gitMilestoneBtn.disabled = disabled || gitMilestoneGuarded;
+  if (gitInitBtn) gitInitBtn.disabled = disabled;
   // Updating .gitignore needs no commit identity, only freedom from another
   // in-flight Git operation. Visibility is driven by the missing-rule count.
   const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
-  if (gitIgnoreBtn) gitIgnoreBtn.disabled = gitOpInFlight;
+  if (gitIgnoreBtn) gitIgnoreBtn.disabled = gitOpInFlight || gitMilestoneGuarded;
+}
+
+function applyGitScopeGuard(st) {
+  gitMilestoneGuarded = st?.milestoneDisabled === true;
+  if (gitScopeWarningEl) {
+    const label = st?.scopeLabel || "";
+    gitScopeWarningEl.textContent = gitMilestoneGuarded
+      ? `${label} Project-folder commits and .gitignore sync are disabled for this document — use RStudio or Git itself.`
+      : label;
+    gitScopeWarningEl.classList.toggle("hidden", !label);
+    gitScopeWarningEl.classList.toggle("is-warning", gitMilestoneGuarded);
+  }
+  if (gitMilestoneBtn) {
+    gitMilestoneBtn.title = gitMilestoneGuarded
+      ? "Disabled here: this document is in a subfolder whose rendered output goes elsewhere. Use RStudio or Git itself."
+      : "Stage and commit all project files (including .bib, .css, and assets) together";
+  }
+  syncGitButtons();
 }
 
 // Lightweight git status dot on the Git button: none/gray = no repo,
@@ -2200,7 +2223,8 @@ async function refreshGitDependencies() {
     }
     const deps = data.dependencies || [];
     const missing = data.missing || [];
-    if (!deps.length && !missing.length) {
+    const undetectable = data.undetectableDependenciesPossible === true;
+    if (!deps.length && !missing.length && !undetectable) {
       gitDepsSectionEl.classList.add("hidden");
       return;
     }
@@ -2218,6 +2242,19 @@ async function refreshGitDependencies() {
         ? `Referenced but missing on disk: ${missing.map((m) => m.projectRelPath || m.relPath).join(", ")}`
         : "";
       gitDepsMissingEl.classList.toggle("hidden", !missing.length);
+    }
+    const gitDepsUndetectableEl = document.getElementById("git-deps-undetectable");
+    if (gitDepsUndetectableEl) {
+      gitDepsUndetectableEl.textContent = undetectable
+        ? "Some files read by code chunks can't be detected automatically — this revision may be incomplete."
+        : "";
+      gitDepsUndetectableEl.classList.toggle("hidden", !undetectable);
+    }
+    const gitDepsNoteEl = document.getElementById("git-deps-note");
+    if (gitDepsNoteEl) {
+      gitDepsNoteEl.textContent = data.milestoneDisabled === true
+        ? "Files read dynamically by R/Python code chunks can't be detected automatically; use RStudio or Git itself for a complete commit."
+        : "Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Project Folder for a full project snapshot.";
     }
     gitDepsSectionEl.classList.remove("hidden");
   } catch {
@@ -2300,6 +2337,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
   const diffSection = document.getElementById("git-diff-section");
   if (!gitTab) {
     gitStatusEl.textContent = "Open or create a .qmd document first.";
+    applyGitScopeGuard(null);
     applyGitPanelMode("none", "Open or create a .qmd document first.");
     document.getElementById("btn-git-gitignore")?.classList.add("hidden");
     diffSection?.classList.add("hidden");
@@ -2313,6 +2351,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
     const gitIgnoreBtn = document.getElementById("btn-git-gitignore");
     if (!st.hasDoc) {
       gitStatusEl.textContent = "Open or create a .qmd document first.";
+      applyGitScopeGuard(null);
       applyGitPanelMode("none", "Open or create a .qmd document first.");
       gitIgnoreBtn?.classList.add("hidden");
       diffSection?.classList.add("hidden");
@@ -2326,11 +2365,11 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       diffSection?.classList.add("hidden");
       gitDepsSectionEl?.classList.add("hidden");
       gitIdentityOk = true;
-      syncGitButtons();
+      applyGitScopeGuard(null);
       return;
     }
     gitIdentityOk = st.hasIdentity !== false;
-    syncGitButtons();
+    applyGitScopeGuard(st);
     gitStatusEl.textContent = gitIdentityOk
       ? `Git repository detected: ${st.repoRoot}`
       : `Git repository detected: ${st.repoRoot} — Git identity (user.name/user.email) is not configured; commits are disabled.`;
@@ -2340,7 +2379,7 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       gitIgnoreBtn.textContent = gitignoreMissingCount > 0
         ? `Update .gitignore (${gitignoreMissingCount} missing)`
         : "Update .gitignore";
-      gitIgnoreBtn.classList.toggle("hidden", gitignoreMissingCount <= 0);
+      gitIgnoreBtn.classList.toggle("hidden", gitignoreMissingCount <= 0 || st.gitignoreSyncDisabled === true);
     }
     const scope = currentGitScope(tabPath);
     syncGitHistoryTabUI(scope);

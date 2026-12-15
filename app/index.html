@@ -218,6 +218,7 @@
         <div id="git-repo-status" class="git-repo-status"></div>
         <button type="button" id="btn-git-gitignore" class="qps-dialog-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
       </div>
+      <div id="git-scope-warning" class="git-scope-warning hidden"></div>
       <div id="git-status-window" class="git-status-window hidden" aria-live="polite">
         <div class="git-status-row">
           <div id="git-target-label" class="git-target-label"></div>
@@ -258,8 +259,9 @@
           <div class="git-deps-title">Referenced files with uncommitted changes</div>
           <ul id="git-deps-list" class="git-deps-list"></ul>
           <div id="git-deps-missing" class="git-deps-missing hidden"></div>
+          <div id="git-deps-undetectable" class="git-deps-missing hidden"></div>
           <label class="git-deps-include"><input type="checkbox" id="git-include-deps"> Include these referenced files in this revision</label>
-          <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Project Folder for a full project snapshot.</div>
+          <div id="git-deps-note" class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Project Folder for a full project snapshot.</div>
         </div>
       </section>
       <section id="git-panel-history" class="git-panel hidden" aria-label="Revision history">

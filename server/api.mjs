@@ -9,6 +9,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { parseBibTeX } from "./bib-parser.mjs";
+import { resolvePreviewTarget } from "./quarto-output.mjs";
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_ORIGINS = new Set(["http://127.0.0.1:4200", "http://localhost:4200"]);
@@ -368,10 +369,71 @@ async function collectProjectChanges(repoRoot, projectRel) {
     .filter((entry) => !isGeneratedProjectPath(entry.projectRelPath));
 }
 
-// Local files the document references (bibliography, images/media, CSS/CSL,
-// included .qmd files, the slide theme stylesheet), as project-relative
-// POSIX paths. Files read dynamically by R/Python chunks are undetectable.
-function extractDocumentDependencies(content, projectDir) {
+function extractFrontmatterText(text) {
+  const m = String(text || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  return m ? m[1] : "";
+}
+
+function stripYamlScalar(raw) {
+  let value = String(raw ?? "").trim();
+  if (
+    (value.startsWith('"') && value.includes('"', 1)) ||
+    (value.startsWith("'") && value.includes("'", 1))
+  ) {
+    const quote = value[0];
+    return value.slice(1, value.indexOf(quote, 1));
+  }
+  const hashIdx = value.indexOf(" #");
+  if (hashIdx !== -1) value = value.slice(0, hashIdx).trim();
+  return value.replace(/^["']|["']$/g, "");
+}
+
+// Frontmatter scalar/list values for the given keys at any nesting level
+// (e.g. `format: { html: { css: [...] } }` written in block YAML). Handles
+// plain scalars, inline arrays, and block lists.
+function addFrontmatterScalarRefs(frontmatter, keys, addRef) {
+  if (!frontmatter) return;
+  const lines = frontmatter.split(/\r?\n/);
+  const keyRe = new RegExp(`^(\\s*)(${keys.join("|")}):\\s*(.*)$`);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(keyRe);
+    if (!m) continue;
+    const indent = m[1].length;
+    const val = m[3].trim();
+    if (val.startsWith("[")) {
+      const quoted = [...val.matchAll(/"([^"]+)"|'([^']+)'/g)]
+        .map((x) => x[1] || x[2])
+        .filter(Boolean);
+      if (quoted.length) quoted.forEach(addRef);
+      else val.replace(/^\[|\]$/g, "").split(",").map((s) => stripYamlScalar(s)).filter(Boolean).forEach(addRef);
+      continue;
+    }
+    if (val) {
+      addRef(stripYamlScalar(val));
+      continue;
+    }
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j];
+      if (!line.trim() || line.trim().startsWith("#")) continue;
+      const ind = line.match(/^\s*/)[0].length;
+      if (ind <= indent) break;
+      const item = line.trim().match(/^-\s+(.+)$/);
+      if (!item) break;
+      addRef(stripYamlScalar(item[1]));
+    }
+  }
+}
+
+function hasExecutableChunks(text) {
+  return /```+\s*\{(?:r|python|julia)\b/i.test(String(text || ""));
+}
+
+// Local files the document references (bibliography, images/media, CSS/CSL/
+// logo, included .qmd files, literal file paths read in code chunks, the
+// slide theme stylesheet), resolved repo-relative so references like
+// `../include/style.css` from a sub-project folder are included. Files read
+// dynamically (paths built in code) remain undetectable.
+function extractDocumentDependencyRefs(content, docDir, repoRoot) {
   const text = String(content || "");
   const refs = new Set();
   const addRef = (raw) => {
@@ -383,45 +445,70 @@ function extractDocumentDependencies(content, projectDir) {
     refs.add(ref);
   };
   for (const bib of extractBibliographyPaths(text)) addRef(bib);
-  for (const key of ["css", "csl"]) {
-    const single = text.match(new RegExp(`^${key}:\\s*["']?([^"'\\n\\r]+?)["']?\\s*$`, "m"));
-    if (single && !single[1].startsWith("[")) {
-      addRef(single[1]);
-    } else {
-      const list = text.match(new RegExp(`^${key}:\\s*\\r?\\n((?:\\s+-\\s+.+\\r?\\n?)+)`, "m"));
-      if (list) {
-        for (const line of list[1].split(/\r?\n/)) {
-          const m = line.match(/\s+-\s+(.+)$/);
-          if (m) addRef(m[1].replace(/^["']|["']$/g, ""));
-        }
-      }
-    }
-  }
+  addFrontmatterScalarRefs(extractFrontmatterText(text), ["css", "csl", "logo"], addRef);
   for (const m of text.matchAll(/!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+["'][^)]*)?\)/g)) addRef(m[1]);
   for (const m of text.matchAll(/<(?:img|source|video|audio|link|script|track)\b[^>]*?(?:src|href)\s*=\s*["']([^"']+)["']/gi)) addRef(m[1]);
   for (const m of text.matchAll(/\{\{<\s*include\s+([^\s>]+?)\s*>\}\}/g)) addRef(m[1]);
+  for (const m of text.matchAll(/\b(?:read\.csv2?|read_csv|readRDS|readLines|read\.table|read\.delim|load|source|open)\s*\(\s*["']([^"']+)["']/g)) addRef(m[1]);
   if (text.includes("studio-theme.css")) addRef("studio-theme.css");
+  const repoRootAbs = path.resolve(repoRoot);
   const resolved = [];
   for (const ref of refs) {
-    let full;
-    try { full = resolveWithinDir(projectDir, ref); } catch { continue; }
-    const relProject = path.relative(projectDir, full).split(path.sep).join("/");
-    if (relProject && !relProject.startsWith("..")) resolved.push(relProject);
+    const full = path.resolve(path.resolve(docDir), ref);
+    const relRepo = path.relative(repoRootAbs, full).split(path.sep).join("/");
+    if (!relRepo || relRepo === ".." || relRepo.startsWith("../") || path.isAbsolute(relRepo)) continue;
+    resolved.push(relRepo);
   }
   return [...new Set(resolved)];
 }
 
 // Referenced files that currently have uncommitted changes, as
 // repo-relative paths. Recomputed server-side at commit time.
-async function collectChangedDependencyPaths({ qmdPath, projectDir, projectRel, changes }) {
+async function collectChangedDependencyPaths({ qmdPath, docDir, repoRoot, changedRepoPaths }) {
   let content = "";
   try { content = await fs.readFile(qmdPath, "utf8"); } catch { return []; }
-  const refs = extractDocumentDependencies(content, projectDir);
-  const qmdProjectRel = path.relative(projectDir, qmdPath).split(path.sep).join("/");
-  const changedRefs = new Set(changes.map((e) => e.projectRelPath));
-  return refs
-    .filter((ref) => ref !== qmdProjectRel && changedRefs.has(ref))
-    .map((ref) => (projectRel ? `${projectRel}/${ref}` : ref));
+  const refs = extractDocumentDependencyRefs(content, docDir, repoRoot);
+  const qmdRepoRel = path.relative(path.resolve(repoRoot), path.resolve(qmdPath)).split(path.sep).join("/");
+  return refs.filter((ref) => ref !== qmdRepoRel && changedRepoPaths.has(ref));
+}
+
+function isPathInsideDir(parent, child) {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+// Commit-scope guardrail: when the document lives in a subfolder of a
+// larger repository and its rendered output goes outside that folder
+// (e.g. slides/ -> docs/slides in a website repo), studio commits would
+// silently commit only the source subfolder while the published output
+// stays stale, and the paper-oriented .gitignore sync would write into
+// the subfolder. Those actions are disabled in that case; single-document
+// revision commits remain available.
+async function gitCommitScopeGuard({ qmdPath, projectDir, repoRoot, projectRel }) {
+  const nestedInRepo = Boolean(projectRel);
+  let outputOutsideDocFolder = false;
+  let outputRoot = null;
+  if (qmdPath) {
+    try {
+      const target = await resolvePreviewTarget(qmdPath);
+      outputRoot = target?.outputRoot || null;
+      outputOutsideDocFolder = Boolean(outputRoot && !isPathInsideDir(projectDir, outputRoot));
+    } catch {}
+  }
+  const guarded = nestedInRepo && outputOutsideDocFolder;
+  return {
+    nestedInRepo,
+    outputOutsideDocFolder,
+    outputRoot,
+    guarded,
+    milestoneDisabled: guarded,
+    gitignoreSyncDisabled: guarded,
+    scopeLabel: !repoRoot
+      ? null
+      : nestedInRepo
+        ? `Commits are scoped to ${projectRel}/ — rendered output outside this folder is not included.`
+        : `Commits cover the entire repository at ${repoRoot}.`
+  };
 }
 
 // The path a file had at a given commit, following renames. Walks the
@@ -458,8 +545,63 @@ let gitMutationInFlight = false;
 let renderInFlightFor = null;
 const lastRenderErrorByPath = new Map();
 
-function previewUrlForDoc(qmdPath, htmlName) {
-  return `/preview/doc/${encodeURIComponent(qmdPath)}/${encodeURIComponent(htmlName)}`;
+function previewUrlForDoc(qmdPath, relPath) {
+  const segments = String(relPath || "")
+    .split("/")
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join("/");
+  const suffix =
+    segments || encodeURIComponent(`${path.basename(qmdPath, path.extname(qmdPath))}.html`);
+  return `/preview/doc/${encodeURIComponent(qmdPath)}/${suffix}`;
+}
+
+async function copyTree(srcDir, destDir) {
+  await fs.mkdir(destDir, { recursive: true });
+  const entries = await fs.readdir(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const src = path.join(srcDir, entry.name);
+    const dest = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      await copyTree(src, dest);
+    } else {
+      try {
+        await fs.copyFile(src, dest);
+      } catch {}
+    }
+  }
+}
+
+// Some project types (website) ignore `output-dir` for single-file renders
+// and write a standalone HTML beside the source instead. After a studio
+// render, copy that fresh output (HTML + `<base>_files/`) into the computed
+// output location so the preview — which loads from the configured
+// output-dir — shows the render just produced. The mtime guard prevents a
+// pre-existing sibling HTML from overwriting output Quarto actually wrote
+// to the configured location during this render.
+async function syncFreshRenderToPreviewTarget(qmdPath, freshSinceMs) {
+  const target = await resolvePreviewTarget(qmdPath).catch(() => null);
+  const siblingHtmlPath =
+    target?.siblingHtmlPath || qmdPath.replace(/\.[^.]*$/, ".html");
+  if (!target || path.resolve(target.htmlPath) === path.resolve(siblingHtmlPath)) {
+    return target?.htmlPath || siblingHtmlPath;
+  }
+  try {
+    const stat = await fs.stat(siblingHtmlPath);
+    if (stat.mtimeMs < freshSinceMs) return target.htmlPath;
+  } catch {
+    return target.htmlPath;
+  }
+  try {
+    await fs.mkdir(path.dirname(target.htmlPath), { recursive: true });
+    await fs.copyFile(siblingHtmlPath, target.htmlPath);
+    const base = path.basename(qmdPath, path.extname(qmdPath));
+    await copyTree(
+      path.join(target.docDir, `${base}_files`),
+      path.join(path.dirname(target.htmlPath), `${base}_files`)
+    ).catch(() => {});
+  } catch {}
+  return target.htmlPath;
 }
 
 async function getPreviewStatusInfo(qmdPath, projectDir) {
@@ -468,6 +610,9 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
       hasDoc: false,
       htmlExists: false,
       previewUrl: null,
+      htmlPath: null,
+      projectRoot: null,
+      outputDir: null,
       qmdMtimeMs: 0,
       htmlMtimeMs: 0,
       isOutdated: false,
@@ -477,7 +622,8 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
   }
 
   const htmlName = `${path.basename(qmdPath, path.extname(qmdPath))}.html`;
-  const htmlPath = path.join(projectDir, htmlName);
+  const target = await resolvePreviewTarget(qmdPath).catch(() => null);
+  const htmlPath = target?.htmlPath || path.join(projectDir, htmlName);
 
   let qmdMtimeMs = 0;
   try {
@@ -496,7 +642,12 @@ async function getPreviewStatusInfo(qmdPath, projectDir) {
   return {
     hasDoc: true,
     htmlExists,
-    previewUrl: htmlExists ? previewUrlForDoc(qmdPath, htmlName) : null,
+    previewUrl: htmlExists
+      ? previewUrlForDoc(qmdPath, target?.relToPreviewRoot || htmlName)
+      : null,
+    htmlPath,
+    projectRoot: target?.projectRoot || null,
+    outputDir: target?.outputRoot || null,
     qmdMtimeMs,
     htmlMtimeMs,
     isOutdated: !htmlExists || qmdMtimeMs > htmlMtimeMs,
@@ -1128,7 +1279,7 @@ export function createApiServer({
     if (target.error) { sendJson(res, 400, { error: target.error }, origin); return; }
     const { qmdPath, projectDir } = target;
     if (!projectDir) {
-      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null, hasIdentity: false, projectRel: null, gitignoreMissingCount: 0 }, origin);
+      sendJson(res, 200, { hasDoc: false, isRepo: false, repoRoot: null, filePath: null, hasIdentity: false, projectRel: null, gitignoreMissingCount: 0, nestedInRepo: false, outputOutsideDocFolder: false, guarded: false, milestoneDisabled: false, gitignoreSyncDisabled: false, scopeLabel: null }, origin);
       return;
     }
     const repoRoot = await getGitRepoRoot(projectDir);
@@ -1148,14 +1299,24 @@ export function createApiServer({
     if (repoRoot) {
       gitignoreMissingCount = (await readGitignoreState(projectDir)).missing.length;
     }
+    const statusProjectRel = repoRoot ? projectRelToRepo(repoRoot, projectDir) : null;
+    const scopeGuard = repoRoot
+      ? await gitCommitScopeGuard({ qmdPath, projectDir, repoRoot, projectRel: statusProjectRel })
+      : null;
     sendJson(res, 200, {
       hasDoc: Boolean(qmdPath),
       isRepo: Boolean(repoRoot),
       repoRoot,
       filePath: qmdPath || null,
       hasIdentity,
-      projectRel: repoRoot ? projectRelToRepo(repoRoot, projectDir) : null,
-      gitignoreMissingCount
+      projectRel: statusProjectRel,
+      gitignoreMissingCount,
+      nestedInRepo: scopeGuard?.nestedInRepo || false,
+      outputOutsideDocFolder: scopeGuard?.outputOutsideDocFolder || false,
+      guarded: scopeGuard?.guarded || false,
+      milestoneDisabled: scopeGuard?.milestoneDisabled || false,
+      gitignoreSyncDisabled: scopeGuard?.gitignoreSyncDisabled || false,
+      scopeLabel: scopeGuard?.scopeLabel || null
     }, origin);
     return;
   }
@@ -1185,7 +1346,15 @@ export function createApiServer({
     }
     const existingRoot = await getGitRepoRoot(projectDir);
     if (existingRoot) {
-      await syncQuartoGitignore(projectDir);
+      const initGuard = await gitCommitScopeGuard({
+        qmdPath: initTarget.qmdPath || null,
+        projectDir,
+        repoRoot: existingRoot,
+        projectRel: projectRelToRepo(existingRoot, projectDir)
+      });
+      if (!initGuard.gitignoreSyncDisabled) {
+        await syncQuartoGitignore(projectDir);
+      }
       sendJson(res, 200, { ok: true, alreadyRepo: true, repoRoot: existingRoot }, origin);
       return;
     }
@@ -1216,6 +1385,16 @@ export function createApiServer({
       sendJson(res, 400, { error: "Folder is not a Git repository yet" }, origin);
       return;
     }
+    const giGuard = await gitCommitScopeGuard({
+      qmdPath: giTarget.qmdPath || null,
+      projectDir,
+      repoRoot,
+      projectRel: projectRelToRepo(repoRoot, projectDir)
+    });
+    if (giGuard.gitignoreSyncDisabled) {
+      sendJson(res, 400, { error: `Quarto Paper Studio defaults are not written into a subfolder of a larger repository. ${giGuard.scopeLabel || ""} Manage .gitignore with RStudio or Git itself.` }, origin);
+      return;
+    }
     const result = await syncQuartoGitignore(projectDir);
     sendJson(res, 200, { ok: true, ...result }, origin);
     return;
@@ -1244,25 +1423,38 @@ export function createApiServer({
     if (!content) {
       try { content = await fs.readFile(qmdPath, "utf8"); } catch {}
     }
-    const refs = extractDocumentDependencies(content, projectDir);
-    const qmdProjectRel = path.relative(projectDir, qmdPath).split(path.sep).join("/");
-    const changes = await collectProjectChanges(repoRoot, projectRel);
-    const changedByProjectRel = new Map(changes.map((e) => [e.projectRelPath, e]));
+    const refs = extractDocumentDependencyRefs(content, projectDir, repoRoot);
+    const qmdRepoRel = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
+    // Dependencies can live outside the document folder (e.g. ../include/),
+    // so match against repo-wide changes by repo-relative path.
+    const repoChanges = await collectProjectChanges(repoRoot, "");
+    const changedByRelPath = new Map(repoChanges.map((e) => [e.relPath, e]));
+    const scopeGuard = await gitCommitScopeGuard({ qmdPath, projectDir, repoRoot, projectRel });
     const dependencies = [];
     const missing = [];
-    for (const ref of refs) {
-      if (ref === qmdProjectRel) continue;
-      const repoRel = projectRel ? `${projectRel}/${ref}` : ref;
+    for (const repoRel of refs) {
+      if (repoRel === qmdRepoRel) continue;
+      const fullPath = path.join(repoRoot, ...repoRel.split("/"));
+      const displayRel = path.relative(projectDir, fullPath).split(path.sep).join("/");
       let exists = true;
-      try { await fs.access(resolveWithinDir(projectDir, ref)); } catch { exists = false; }
+      try { await fs.access(fullPath); } catch { exists = false; }
       if (!exists) {
-        missing.push({ projectRelPath: ref, relPath: repoRel });
+        missing.push({ projectRelPath: displayRel, relPath: repoRel });
         continue;
       }
-      const entry = changedByProjectRel.get(ref);
-      if (entry) dependencies.push({ relPath: repoRel, projectRelPath: ref, code: entry.code, label: entry.label });
+      const entry = changedByRelPath.get(repoRel);
+      if (entry) dependencies.push({ relPath: repoRel, projectRelPath: displayRel, code: entry.code, label: entry.label });
     }
-    sendJson(res, 200, { isRepo: true, repoRoot, projectRel, dependencies, missing }, origin);
+    sendJson(res, 200, {
+      isRepo: true,
+      repoRoot,
+      projectRel,
+      dependencies,
+      missing,
+      undetectableDependenciesPossible: hasExecutableChunks(content),
+      guarded: scopeGuard.guarded,
+      milestoneDisabled: scopeGuard.milestoneDisabled
+    }, origin);
     return;
   }
 
@@ -1289,6 +1481,11 @@ export function createApiServer({
         return;
       }
       const scope = body.scope === "project" ? "project" : "file";
+      const scopeGuard = await gitCommitScopeGuard({ qmdPath, projectDir, repoRoot, projectRel });
+      if (scope === "project" && scopeGuard.milestoneDisabled) {
+        sendJson(res, 400, { ok: false, error: `Project-folder commits are disabled here. ${scopeGuard.scopeLabel || ""} Use RStudio or Git itself, and commit this document individually above if needed.` }, origin);
+        return;
+      }
       const rawNote = String(body.message || "").trim();
       const formattedNote = scope === "project"
         ? (rawNote ? `[Milestone] ${rawNote}` : "[Milestone] Project snapshot")
@@ -1302,12 +1499,12 @@ export function createApiServer({
           sendJson(res, 200, { ok: true, noChanges: true, scope, message }, origin);
           return;
         }
-        await runGit(repoRoot, ["add", "-A", "--", ...stagePathsFor(changes)]);
-        if (projectRel) {
-          await runGit(repoRoot, ["commit", "-m", message, "--", projectRel]);
-        } else {
-          await runGit(repoRoot, ["commit", "-m", message]);
-        }
+        const stagePaths = stagePathsFor(changes);
+        await runGit(repoRoot, ["add", "-A", "--", ...stagePaths]);
+        // Commit only the reviewed, generated-filtered file list. A subtree
+        // pathspec (or a bare commit at the repo root) would also sweep in
+        // tracked generated files and anything pre-staged elsewhere.
+        await runGit(repoRoot, ["commit", "-m", message, "--only", "--", ...stagePaths]);
         const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
         sendJson(res, 200, {
           ok: true, noChanges: false, scope, commit: revOut.trim(), message,
@@ -1319,17 +1516,25 @@ export function createApiServer({
       const relFile = path.relative(repoRoot, qmdPath).split(path.sep).join("/");
       // Dependency inclusion is recomputed here from the saved document;
       // a client-supplied file list is never trusted.
-      const includedDependencies = body.includeDependencies === true
-        ? await collectChangedDependencyPaths({ qmdPath, projectDir, projectRel, changes })
-        : [];
+      let includedDependencies = [];
+      let repoChanges = changes;
+      if (body.includeDependencies === true) {
+        repoChanges = await collectProjectChanges(repoRoot, "");
+        includedDependencies = await collectChangedDependencyPaths({
+          qmdPath,
+          docDir: projectDir,
+          repoRoot,
+          changedRepoPaths: new Set(repoChanges.map((e) => e.relPath))
+        });
+      }
       const commitPaths = [...new Set([relFile, ...includedDependencies])];
-      const relevant = changes.filter((e) => commitPaths.includes(e.relPath));
+      const relevant = repoChanges.filter((e) => commitPaths.includes(e.relPath));
       if (!relevant.length) {
         sendJson(res, 200, { ok: true, noChanges: true, scope, message, includedDependencies: [] }, origin);
         return;
       }
       await runGit(repoRoot, ["add", "-A", "--", ...stagePathsFor(relevant)]);
-      await runGit(repoRoot, ["commit", "-m", message, "--", ...commitPaths]);
+      await runGit(repoRoot, ["commit", "-m", message, "--only", "--", ...commitPaths]);
       const { stdout: revOut } = await runGit(repoRoot, ["rev-parse", "--short", "HEAD"]);
       sendJson(res, 200, {
         ok: true, noChanges: false, scope, commit: revOut.trim(), message,
@@ -1661,12 +1866,14 @@ ${runtimeScript}`;
           const rawQmd = await fs.readFile(qmdPath, "utf8");
           const yamlFormats = extractYamlFormatKeys(rawQmd);
           const htmlTarget = yamlFormats.includes("apaquarto-html") ? "apaquarto-html" : yamlFormats.includes("revealjs") ? "revealjs" : "html";
+          const renderStartedAtMs = Date.now();
           await execFileRenderAsync(
             "quarto",
             ["render", path.basename(qmdPath), "--to", htmlTarget],
             { cwd: projectDir, maxBuffer: 20 * 1024 * 1024 }
           );
-          await injectStandaloneMermaidRuntime(qmdPath.replace(/\.qmd$/i, ".html"), rawQmd);
+          const renderedHtmlPath = await syncFreshRenderToPreviewTarget(qmdPath, renderStartedAtMs);
+          await injectStandaloneMermaidRuntime(renderedHtmlPath, rawQmd);
           if (typeof state?.setLastRenderCompleteAt === "function") {
             state.setLastRenderCompleteAt(Date.now());
           }

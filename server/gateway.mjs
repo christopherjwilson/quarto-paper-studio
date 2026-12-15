@@ -5,6 +5,7 @@
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { resolvePreviewTarget } from "./quarto-output.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -60,8 +61,10 @@ export function createAppServer({ appDir, getActiveDoc, isOpenDoc }) {
 
     if (reqUrl.pathname === "/preview" || reqUrl.pathname.startsWith("/preview/")) {
       // Doc-scoped form: /preview/doc/<url-encoded absolute .qmd path>/<file...>
-      // The remainder is resolved inside that document's own folder, so a
-      // preview URL stays valid no matter which tab is currently active.
+      // The remainder is resolved inside the document's preview root — its
+      // project tree when the nearest _quarto.yml sends output elsewhere
+      // (e.g. `docs/`), otherwise the document's own folder — so a preview
+      // URL stays valid no matter which tab is currently active.
       if (reqUrl.pathname.startsWith("/preview/doc/")) {
         const rest = reqUrl.pathname.slice("/preview/doc/".length);
         const slashIdx = rest.indexOf("/");
@@ -86,10 +89,19 @@ export function createAppServer({ appDir, getActiveDoc, isOpenDoc }) {
           res.end("No such open document");
           return;
         }
+        let previewRoot = path.dirname(resolved);
+        let defaultSubPath = `${path.basename(resolved, path.extname(resolved))}.html`;
+        try {
+          const target = await resolvePreviewTarget(resolved);
+          if (target) {
+            previewRoot = target.previewRoot || previewRoot;
+            defaultSubPath = target.relToPreviewRoot || defaultSubPath;
+          }
+        } catch {}
         if (!subPath) {
-          subPath = `${path.basename(resolved, path.extname(resolved))}.html`;
+          subPath = defaultSubPath;
         }
-        await serveStaticFile(res, path.dirname(resolved), subPath);
+        await serveStaticFile(res, path.resolve(previewRoot), subPath);
         return;
       }
 
