@@ -4,6 +4,7 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
 import katex from "katex";
+import { isPlaceholderImage, unwrapMarkdownDest } from "./qmd-utils.js";
 
 export const setBibEntriesEffect = StateEffect.define();
 
@@ -174,24 +175,30 @@ class SlideDivWidget extends WidgetType {
 }
 
 class ImageBlockWidget extends WidgetType {
-  constructor(alt, src, attrs, pos) {
+  constructor(alt, src, attrs, pos, end) {
     super();
     this.alt = alt;
     this.src = src;
     this.attrs = attrs;
     this.pos = pos;
+    this.end = typeof end === "number" ? end : pos;
   }
   eq(other) {
-    return other.alt === this.alt && other.src === this.src && other.attrs === this.attrs && other.pos === this.pos;
+    return other.alt === this.alt && other.src === this.src && other.attrs === this.attrs && other.pos === this.pos && other.end === this.end;
   }
   toDOM(view) {
     const wrap = document.createElement("div");
     wrap.className = "cm-rich-image-card";
-    wrap.title = "Click to edit image Markdown";
+    const placeholder = isPlaceholderImage(this.alt, this.src);
+    wrap.title = placeholder
+      ? "Placeholder image — choose Replace image… below, drop a file onto the card, or click to edit the Markdown"
+      : "Click to edit image Markdown, or Replace image… to swap the file";
 
+    // Encode each segment so paths with spaces (existing unsanitized
+    // uploads) still resolve — the gateway decodeURIComponent()s them.
     const resolvedSrc = /^(?:https?:|data:|\/)/i.test(this.src)
       ? this.src
-      : `/preview/${this.src.replace(/^\.?\//, "")}`;
+      : `/preview/${this.src.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/")}`;
 
     const img = document.createElement("img");
     img.className = "cm-rich-image-preview";
@@ -199,11 +206,36 @@ class ImageBlockWidget extends WidgetType {
     img.alt = this.alt || this.src;
     wrap.appendChild(img);
 
+    const metaRow = document.createElement("div");
+    metaRow.className = "cm-rich-image-meta-row";
+
     const meta = document.createElement("div");
     meta.className = "cm-rich-image-meta";
     const label = this.alt ? `${this.alt} (${this.src})` : this.src;
     meta.textContent = this.attrs ? `${label} · {${this.attrs}}` : label;
-    wrap.appendChild(meta);
+    metaRow.appendChild(meta);
+
+    // Swapping the file in place must not mean hand-editing the Markdown
+    // path (the old flow dropped the cursor into the raw `![alt](…)` line
+    // and left Insert ▸ Image to insert a second image at the cursor).
+    const replaceBtn = document.createElement("button");
+    replaceBtn.type = "button";
+    replaceBtn.className = "cm-rich-image-replace-btn" + (placeholder ? " is-placeholder" : "");
+    replaceBtn.textContent = placeholder ? "Replace placeholder…" : "Replace image…";
+    replaceBtn.title = "Upload a new image file in place of this one (alt text and attributes are kept)";
+    replaceBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    replaceBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.dispatchEvent(new CustomEvent("qps:replace-image", {
+        detail: { pos: this.pos, end: this.end, alt: this.alt, src: this.src, attrs: this.attrs }
+      }));
+    });
+    metaRow.appendChild(replaceBtn);
+    wrap.appendChild(metaRow);
 
     img.onerror = () => {
       img.style.display = "none";
@@ -213,6 +245,20 @@ class ImageBlockWidget extends WidgetType {
     wrap.addEventListener("mousedown", (e) => {
       e.preventDefault();
       focusAndMeasure(view, this.pos);
+    });
+    // Dropping a file onto the card replaces this image in place.
+    wrap.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    wrap.addEventListener("drop", (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (!file || !file.type.startsWith("image/")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.dispatchEvent(new CustomEvent("qps:replace-image", {
+        detail: { pos: this.pos, end: this.end, alt: this.alt, src: this.src, attrs: this.attrs, file }
+      }));
     });
     return wrap;
   }
@@ -1075,15 +1121,18 @@ function buildBlockWidgets(state) {
       continue;
     }
 
-    const imgMatch = text.match(/^!\[([^\]]*)\]\(([^)\s]+)\)(?:\s*\{([^}]*)\})?$/);
+    // Destination may contain spaces (e.g. an unsanitized screenshot upload:
+    // "assets/Screenshot From 2026-12-15 ….png") or use the <…> form; neither
+    // must fall back to unclickable raw text with no preview card.
+    const imgMatch = text.match(/^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)]+?)\s*\)(?:\s*\{([^}]*)\})?$/);
     if (imgMatch) {
       const from = line.from;
       const to = line.to;
       if (!selectionOverlaps(sel, from, to)) {
         const alt = (imgMatch[1] || "").trim();
-        const src = (imgMatch[2] || "").trim();
+        const src = unwrapMarkdownDest(imgMatch[2] || "");
         const attrs = (imgMatch[3] || "").trim();
-        builder.add(from, to, Decoration.replace({ widget: new ImageBlockWidget(alt, src, attrs, from), block: true }));
+        builder.add(from, to, Decoration.replace({ widget: new ImageBlockWidget(alt, src, attrs, from, to), block: true }));
       }
       lineNo++;
       continue;

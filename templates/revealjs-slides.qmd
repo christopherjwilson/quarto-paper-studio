@@ -92,13 +92,13 @@ Pair a bold narrative on the left with supporting content on the right.
 
 ## Picture with Caption
 
-![Describe the picture in one line — replace the placeholder image via Insert ▸ Image](assets/placeholder-image.svg)
+![Describe the picture in one line](assets/placeholder-image.svg)
 
 Supporting text that explains what the audience should notice in the picture.
 
 ## Content with Caption
 
-![Describe the content in one line — replace the placeholder image via Insert ▸ Image](assets/placeholder-image.svg)
+![Describe the content in one line](assets/placeholder-image.svg)
 
 ::: {.callout-note icon="false"}
 **Caption.** One or two sentences that interpret the content above for the audience.

@@ -101,6 +101,30 @@ export function updateYamlFields(frontmatter, updates) {
   return lines.join("\n");
 }
 
+// Stock slide layouts (app/src/slide-layouts.js, templates/) seed pictures
+// with assets/placeholder-image.svg and instructional alt text. Replacing
+// such an image should prompt for a real caption instead of keeping the
+// instructions as the rendered figure caption.
+export function isPlaceholderImageSrc(src) {
+  return /(?:^|\/)placeholder-image\.svg(?:[?#].*)?$/i.test(String(src || "").trim());
+}
+
+export function isPlaceholderImageAlt(alt) {
+  const text = String(alt || "");
+  return /replace (?:the )?placeholder/i.test(text) || /describe the (?:picture|content|image) in one line/i.test(text);
+}
+
+export function isPlaceholderImage(alt, src) {
+  return isPlaceholderImageSrc(src) || isPlaceholderImageAlt(alt);
+}
+
+// Markdown link/image destinations may be written <…> when the path contains
+// spaces; parsers here should compare/resolve the bare path.
+export function unwrapMarkdownDest(dest) {
+  const trimmed = String(dest || "").trim();
+  return trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1).trim() : trimmed;
+}
+
 function makeFingerprint(md) {
   return md
     .replace(/```[\s\S]*?```/g, "")

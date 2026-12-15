@@ -7,6 +7,7 @@ import { createSlideTheme } from "./slide-theme.js";
 import { createSlideNotes } from "./slide-notes.js";
 import { createSlideImageController } from "./slide-image.js";
 import { SLIDE_LAYOUTS, LAYOUT_GROUPS, getSlideLayout, PLACEHOLDER_IMAGE_PATH, placeholderImageSvg } from "./slide-layouts.js";
+import { isPlaceholderImage } from "./qmd-utils.js";
 
 export function isRevealJsDocument(qmdText) {
   const fmMatch = String(qmdText || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -693,27 +694,103 @@ export function createSlideEditorController({
     el.dispatchEvent(new Event("blur", { bubbles: true }));
   };
 
+  const uploadSlideImageFile = async (file) => {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Failed to read image"));
+      reader.readAsDataURL(file);
+    });
+    const res = await fetch(`${API_BASE}/slide/upload-asset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, data_base64: dataUrl.split(",")[1], path: getDocPath ? getDocPath() : undefined })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+    return data;
+  };
+
+  // Replace one image in place (gizmo Replace… button, Insert ▸ Image while
+  // an image is selected, or dropping a file onto an image). Caption/alt and
+  // layout attributes are preserved, except placeholder alt text, which is
+  // instructional and must not survive as the rendered figure caption.
+  const replaceSlideImageWithFile = async (file, target) => {
+    if (!file || !file.type.startsWith("image/") || !target) return;
+    const { slideIdx, imgIdx } = target;
+    if (typeof slideIdx !== "number" || typeof imgIdx !== "number" || slideIdx < 0 || imgIdx < 0) return;
+    let newAlt;
+    if (isPlaceholderImage(target.alt || "", target.src || "")) {
+      const prompted = await appPrompt({
+        title: "Replace Image",
+        message: "Caption for this picture (shown under the image; leave empty for none):",
+        defaultValue: "",
+        placeholder: file.name,
+        confirmLabel: "Replace"
+      });
+      if (prompted === null) return;
+      newAlt = String(prompted || "").replace(/[\]\n]/g, "").trim();
+    }
+    try {
+      const data = await uploadSlideImageFile(file);
+      const replaced = await slideImages.replaceImageAt(slideIdx, imgIdx, data.path, newAlt);
+      if (replaced) selectedItem = null;
+    } catch (err) {
+      await appAlert({ title: "Replace Image Failed", message: `Could not upload “${file.name}”: ${err.message}` });
+    }
+  };
+
+  // The gizmo lives in the preview iframe; the file picker must be opened
+  // from the parent window. sharedCtx is the object slide-image.js holds,
+  // so attaching the handlers here (after its creation) is enough.
+  let slideReplaceInputEl = null;
+  let pendingSlideReplaceTarget = null;
+  const requestReplaceImage = (target) => {
+    pendingSlideReplaceTarget = target || null;
+    if (!slideReplaceInputEl) {
+      slideReplaceInputEl = document.createElement("input");
+      slideReplaceInputEl.type = "file";
+      slideReplaceInputEl.accept = "image/*";
+      slideReplaceInputEl.style.display = "none";
+      slideReplaceInputEl.addEventListener("change", () => {
+        const file = slideReplaceInputEl.files?.[0];
+        const target = pendingSlideReplaceTarget;
+        pendingSlideReplaceTarget = null;
+        slideReplaceInputEl.value = "";
+        if (file && target) replaceSlideImageWithFile(file, target);
+      });
+      document.body.appendChild(slideReplaceInputEl);
+    }
+    slideReplaceInputEl.click();
+  };
+  sharedCtx.requestReplaceImage = requestReplaceImage;
+  sharedCtx.replaceImageWithFile = (file, target) => replaceSlideImageWithFile(file, target);
+
   const uploadAndInsertImage = async (file) => {
     if (!file || !file.type.startsWith("image/")) return;
+    // Insert ▸ Image while an image is selected replaces that image in
+    // place instead of stacking a second absolutely-positioned copy over it.
+    if (selectedItem?.type === "image" && typeof selectedItem.slideIdx === "number") {
+      await replaceSlideImageWithFile(file, {
+        slideIdx: selectedItem.slideIdx,
+        imgIdx: selectedItem.index,
+        src: selectedItem.el?.getAttribute?.("src") || "",
+        alt: selectedItem.el?.alt || ""
+      });
+      return;
+    }
     const { slides } = splitSlides(getQmd());
     if (getActiveContentSlideIndex(slides) < 0) {
       await appAlert({ title: "Select a Content Slide", message: "Navigate to a content slide before adding an image." });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = String(reader.result).split(",")[1];
-      const res = await fetch(`${API_BASE}/slide/upload-asset`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, data_base64: base64, path: getDocPath ? getDocPath() : undefined })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        await insertIntoCurrentSlide(`![](${data.path}){.absolute top="175" left="290" width="460"}`);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const data = await uploadSlideImageFile(file);
+      await insertIntoCurrentSlide(`![](${data.path}){.absolute top="175" left="290" width="460"}`);
+    } catch {
+      // No upload feedback in the old flow either; the new image simply
+      // is not inserted.
+    }
   };
 
   // Contextual bar for the currently selected block inside the slide

@@ -1,6 +1,8 @@
 // app/src/slide-image.js
 // Native drag-to-move and corner-resize gizmo for images inside the Slide Editor iframe.
 
+import { isPlaceholderImage } from "./qmd-utils.js";
+
 export function createSlideImageController(ctx) {
   let activeImg = null;
   let activeSlideIdx = -1;
@@ -60,6 +62,25 @@ export function createSlideImageController(ctx) {
       slides[slideIdx] = nextSlide;
       await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
     }
+  };
+
+  // Swap the image file in place, keeping its alt text (so a real caption
+  // or {#fig-…} label survives) and its attribute block ({.absolute …},
+  // width, …). Pass newAlt explicitly to replace the alt text too.
+  const replaceImageAt = async (slideIdx, imgIdx, newSrc, newAlt) => {
+    const { frontmatter, slides } = ctx.splitSlides(ctx.getQmd());
+    if (!slides[slideIdx]) return false;
+    const nextSlide = replaceNthImageInSlide(slides[slideIdx], imgIdx, (_full, alt, _src, attrBlock = "") => {
+      const finalAlt = newAlt === undefined ? alt : newAlt;
+      return `![${finalAlt}](${newSrc})${attrBlock || ""}`;
+    });
+    if (nextSlide !== slides[slideIdx]) {
+      slides[slideIdx] = nextSlide;
+      hideGizmo();
+      await ctx.saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`, { autoRender: true });
+      return true;
+    }
+    return false;
   };
 
   const deleteImageAt = async (slideIdx, imgIdx) => {
@@ -167,7 +188,42 @@ export function createSlideImageController(ctx) {
       gap: "calc(8px * var(--ui-scale, 1))"
     });
     const badgeText = doc.createElement("span");
-    badgeText.textContent = "Drag to move · Corner to resize";
+    const placeholder = isPlaceholderImage(img.alt || "", img.getAttribute("src") || "");
+    badgeText.textContent = placeholder
+      ? "Placeholder — Replace… to swap in your image"
+      : "Drag to move · Corner to resize";
+    const badgeReplace = doc.createElement("button");
+    badgeReplace.type = "button";
+    badgeReplace.textContent = placeholder ? "Replace placeholder…" : "Replace…";
+    badgeReplace.title = "Upload a new image file in place of this one (caption and size/position are kept)";
+    Object.assign(badgeReplace.style, {
+      background: "#ffffff",
+      color: "var(--accent, #0969da)",
+      border: "none",
+      borderRadius: "calc(4px * var(--ui-scale, 1))",
+      padding: "calc(1px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1))",
+      fontSize: "calc(11px * var(--ui-scale, 1))",
+      fontWeight: "700",
+      fontFamily: "system-ui, sans-serif",
+      cursor: "pointer",
+      whiteSpace: "nowrap"
+    });
+    badgeReplace.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    badgeReplace.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof ctx.requestReplaceImage === "function") {
+        ctx.requestReplaceImage({
+          slideIdx: activeSlideIdx,
+          imgIdx: activeImgIdx,
+          src: img.getAttribute("src") || "",
+          alt: img.alt || ""
+        });
+      }
+    });
     const badgeDelete = doc.createElement("button");
     badgeDelete.type = "button";
     badgeDelete.textContent = "Delete";
@@ -194,7 +250,7 @@ export function createSlideImageController(ctx) {
         : true;
       if (confirmed) await deleteImageAt(activeSlideIdx, activeImgIdx);
     });
-    badge.append(badgeText, badgeDelete);
+    badge.append(badgeText, badgeReplace, badgeDelete);
 
     const handle = doc.createElement("div");
     Object.assign(handle.style, {
@@ -291,8 +347,26 @@ export function createSlideImageController(ctx) {
         e.stopPropagation();
         selectImage(doc, img, slideIdx, imgIdx, onSelect);
       });
+      // Dropping a file onto an image replaces that image in place.
+      img.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      img.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const file = e.dataTransfer?.files?.[0];
+        if (file && file.type.startsWith("image/") && typeof ctx.replaceImageWithFile === "function") {
+          ctx.replaceImageWithFile(file, {
+            slideIdx,
+            imgIdx,
+            src: img.getAttribute("src") || "",
+            alt: img.alt || ""
+          });
+        }
+      });
     });
   };
 
-  return { bindSection, hideGizmo, deleteImageAt };
+  return { bindSection, hideGizmo, deleteImageAt, replaceImageAt };
 }

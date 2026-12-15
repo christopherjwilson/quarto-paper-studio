@@ -123,7 +123,7 @@ export const SLIDE_LAYOUTS = [
     label: "Picture with Caption",
     needsPlaceholderImage: true,
     icon: ICONS.pictureCaption,
-    markdown: `## Picture with Caption\n\n![Describe the picture in one line — replace the placeholder image via Insert \u25b8 Image](${PLACEHOLDER_IMAGE})\n\nSupporting text that explains what the audience should notice in the picture.`
+    markdown: `## Picture with Caption\n\n![Describe the picture in one line](${PLACEHOLDER_IMAGE})\n\nSupporting text that explains what the audience should notice in the picture.`
   },
   {
     id: "content-caption",
@@ -131,7 +131,7 @@ export const SLIDE_LAYOUTS = [
     label: "Content with Caption",
     needsPlaceholderImage: true,
     icon: ICONS.contentCaption,
-    markdown: `## Content with Caption\n\n![Describe the content in one line — replace the placeholder image via Insert \u25b8 Image](${PLACEHOLDER_IMAGE})\n\n::: {.callout-note icon="false"}\n**Caption.** One or two sentences that interpret the content above for the audience.\n:::`
+    markdown: `## Content with Caption\n\n![Describe the content in one line](${PLACEHOLDER_IMAGE})\n\n::: {.callout-note icon="false"}\n**Caption.** One or two sentences that interpret the content above for the audience.\n:::`
   },
   {
     id: "table",

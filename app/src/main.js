@@ -9,7 +9,7 @@ import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createAppearanceModal } from "./appearance-modal.js";
 import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice, appDirtyCloseChoice, appFigureInsertDialog, appCitationPicker, appCrossRefPicker } from "./dialogs.js";
-import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields, extractXrefs } from "./qmd-utils.js";
+import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields, extractXrefs, isPlaceholderImage, unwrapMarkdownDest } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
 // Segment order (left→right) matches the segmented control: Source first,
@@ -285,6 +285,49 @@ function uniqueFigLabel(docText, slugBase) {
   return candidate;
 }
 
+async function uploadImageFile(file, tab) {
+  const dataBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Failed to read image"));
+    reader.readAsDataURL(file);
+  });
+  const res = await fetch(`${API_BASE}/upload-image`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filename: file.name, dataBase64, path: tab.path })
+  });
+  const uploaded = await res.json();
+  if (!res.ok) throw new Error(uploaded.error || "Upload failed");
+  return uploaded;
+}
+
+// The Markdown image span on the selection's line, if the selection touches
+// one. Used so Insert ▸ Image / paste / drop while on an existing image
+// (e.g. a stock-layout placeholder shown as raw Markdown once clicked)
+// replaces that image instead of inserting a second one at the cursor.
+function markdownImageSpanAt(doc, from, to) {
+  if (!doc || from < 0 || from > doc.length) return null;
+  const line = doc.lineAt(Math.max(0, Math.min(from, doc.length)));
+  // [^)]+ (not [^)\s]+): destinations with spaces from older unsanitized
+  // slide uploads must still be recognized as replaceable image spans.
+  const re = /!\[([^\]]*)\]\(\s*(<[^>]*>|[^)]+?)\s*\)(\{[^}]*\})?/g;
+  for (const m of line.text.matchAll(re)) {
+    const spanFrom = line.from + m.index;
+    const spanTo = spanFrom + m[0].length;
+    if (from <= spanTo && to >= spanFrom) {
+      return {
+        from: spanFrom,
+        to: spanTo,
+        alt: m[1] || "",
+        src: unwrapMarkdownDest(m[2] || ""),
+        attrs: m[3] ? m[3].replace(/^\{|\}$/g, "").trim() : ""
+      };
+    }
+  }
+  return null;
+}
+
 // kind: 'image' = plain inline image (no caption numbering, used for paste/drop);
 //       'figure' = numbered Quarto figure with caption + {#fig-…} label.
 async function uploadAndInsertImage(file, kind = "image") {
@@ -293,26 +336,17 @@ async function uploadAndInsertImage(file, kind = "image") {
   const isFigure = kind === "figure";
   const selAtStart = view.state.selection.main;
   const insertPos = { from: selAtStart.from, to: selAtStart.to };
+  // Captured synchronously: a cursor on an image means "replace that image".
+  const replaceTarget = isFigure ? null : markdownImageSpanAt(view.state.doc, selAtStart.from, selAtStart.to);
   statusEl.textContent = isFigure ? "Uploading figure..." : "Uploading image...";
 
   try {
-    const dataBase64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("Failed to read image"));
-      reader.readAsDataURL(file);
-    });
-
-    const res = await fetch(`${API_BASE}/upload-image`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filename: file.name, dataBase64, path: tab.path })
-    });
-    const uploaded = await res.json();
-    if (!res.ok) throw new Error(uploaded.error || "Upload failed");
+    const uploaded = await uploadImageFile(file, tab);
 
     const baseName = file.name.replace(/\.[^.]+$/, "");
     let snippet;
+    let replaceFrom = insertPos.from;
+    let replaceTo = insertPos.to;
 
     if (isFigure) {
       const captionSuggestion = baseName.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -330,6 +364,28 @@ async function uploadAndInsertImage(file, kind = "image") {
       const caption = fig.caption.replace(/[\]\n]/g, "").trim();
       const widthAttr = fig.width ? ` width="${fig.width}"` : "";
       snippet = `\n![${caption}](${uploaded.path}){#${fig.label}${widthAttr}}\n`;
+    } else if (replaceTarget) {
+      // Replace in place: keep a real alt/caption and the attribute block;
+      // only placeholder alt text is re-prompted for.
+      let altText = replaceTarget.alt;
+      if (isPlaceholderImage(replaceTarget.alt, replaceTarget.src)) {
+        const alt = await appPrompt({
+          title: "Replace Image",
+          message: "Alt text (leave empty for a decorative image):",
+          defaultValue: "",
+          placeholder: file.name,
+          confirmLabel: "Replace"
+        });
+        if (alt === null) {
+          if (tab.id === activeTabId) statusEl.textContent = "Ready";
+          return;
+        }
+        altText = String(alt || "").replace(/[\]\n]/g, "").trim();
+      }
+      const attrSuffix = replaceTarget.attrs ? `{${replaceTarget.attrs}}` : "";
+      snippet = `![${altText}](${uploaded.path})${attrSuffix}`;
+      replaceFrom = replaceTarget.from;
+      replaceTo = replaceTarget.to;
     } else {
       const alt = await appPrompt({
         title: "Insert Image",
@@ -347,8 +403,8 @@ async function uploadAndInsertImage(file, kind = "image") {
     }
 
     dispatchToTab(tab, {
-      changes: { from: insertPos.from, to: insertPos.to, insert: snippet },
-      selection: { anchor: insertPos.from + snippet.length },
+      changes: { from: replaceFrom, to: replaceTo, insert: snippet },
+      selection: { anchor: replaceFrom + snippet.length },
       scrollIntoView: true
     });
     if (tab.id === activeTabId) {
@@ -360,6 +416,79 @@ async function uploadAndInsertImage(file, kind = "image") {
     if (tab.id === activeTabId) statusEl.textContent = `Upload error: ${err.message}`;
   }
 }
+
+// "Replace image…" button / file-drop on an ImageBlockWidget card
+// (rich-widgets.js dispatches qps:replace-image with the widget's span).
+let editorImageReplaceInput = null;
+let pendingEditorImageReplace = null;
+
+async function replaceEditorImage(file, target) {
+  const tab = activeTab();
+  if (!view || !file || !tab || !target) return;
+  // Re-derive the span from the current doc so a stale widget position can
+  // never splice into the wrong text.
+  const span = markdownImageSpanAt(view.state.doc, target.pos, target.pos)
+    || (typeof target.from === "number" && typeof target.to === "number" && target.to > target.from
+      ? { from: target.from, to: target.to, alt: target.alt || "", src: target.src || "", attrs: target.attrs || "" }
+      : null);
+  if (!span) return;
+  // The widget's own alt/src win for placeholder detection (they were read
+  // from the same source line); fall back to the re-derived span.
+  const alt = target.alt !== undefined ? target.alt : span.alt;
+  const src = target.src || span.src;
+  let altText = alt ?? span.alt;
+  if (isPlaceholderImage(altText, src)) {
+    const prompted = await appPrompt({
+      title: "Replace Image",
+      message: "Alt text (leave empty for a decorative image):",
+      defaultValue: "",
+      placeholder: file.name,
+      confirmLabel: "Replace"
+    });
+    if (prompted === null) return;
+    altText = String(prompted || "").replace(/[\]\n]/g, "").trim();
+  }
+  statusEl.textContent = "Uploading image...";
+  try {
+    const uploaded = await uploadImageFile(file, tab);
+    const attrSuffix = span.attrs ? `{${span.attrs}}` : (target.attrs ? `{${target.attrs}}` : "");
+    const snippet = `![${altText}](${uploaded.path})${attrSuffix}`;
+    dispatchToTab(tab, {
+      changes: { from: span.from, to: span.to, insert: snippet },
+      selection: { anchor: span.from + snippet.length },
+      scrollIntoView: true
+    });
+    view.focus();
+    statusEl.textContent = "Unsaved changes";
+    renderTabs();
+  } catch (err) {
+    statusEl.textContent = `Upload error: ${err.message}`;
+  }
+}
+
+window.addEventListener("qps:replace-image", (e) => {
+  const detail = e.detail || {};
+  if (detail.file) {
+    replaceEditorImage(detail.file, detail);
+    return;
+  }
+  pendingEditorImageReplace = detail;
+  if (!editorImageReplaceInput) {
+    editorImageReplaceInput = document.createElement("input");
+    editorImageReplaceInput.type = "file";
+    editorImageReplaceInput.accept = "image/*";
+    editorImageReplaceInput.style.display = "none";
+    editorImageReplaceInput.addEventListener("change", () => {
+      const file = editorImageReplaceInput.files?.[0];
+      const target = pendingEditorImageReplace;
+      pendingEditorImageReplace = null;
+      editorImageReplaceInput.value = "";
+      if (file && target) replaceEditorImage(file, target);
+    });
+    document.body.appendChild(editorImageReplaceInput);
+  }
+  editorImageReplaceInput.click();
+});
 
 async function saveTabById(tabId, opts = {}) {
   const tab = findTab(tabId) || activeTab();

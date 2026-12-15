@@ -1784,7 +1784,11 @@ ${runtimeScript}`;
           sendJson(res, 400, { error: "No active workspace folder" }, origin);
           return;
         }
-        const safeName = path.basename(String(body.filename || "asset.png"));
+        // Same sanitization as /upload-image: screenshot filenames routinely
+        // contain spaces ("Screenshot From 2026-12-15 ….png"), which would
+        // otherwise be written verbatim into Markdown image destinations
+        // and break image parsing/previews downstream.
+        const safeName = sanitizeFilename(body.filename || "asset.png");
         const b64 = String(body.data_base64 || body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "");
         const assetsOut = path.join(projectDir, "assets");
         await fs.mkdir(assetsOut, { recursive: true });
