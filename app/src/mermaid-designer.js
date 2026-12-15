@@ -227,15 +227,19 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
   const state = parseMermaidBlock(initialBlock);
   document.getElementById("qps-mermaid-modal")?.remove();
 
+  // Chrome colours use the app theme tokens (same pattern as the slide-theme
+  // modal) so the designer follows the chosen light/dark preset instead of
+  // always rendering dark. The preview canvas stays white, like the main
+  // preview pane, so light Mermaid themes remain legible in dark app themes.
   const overlay = document.createElement("div");
   overlay.id = "qps-mermaid-modal";
-  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:20050;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:#f4f4f5;";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(15, 23, 42, 0.45);z-index:20050;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:var(--text, #1f2328);";
 
   const dialog = document.createElement("div");
-  dialog.style.cssText = "background:#18181f;border:1px solid #3f3f46;border-radius:calc(12px * var(--ui-scale, 1));width:min(calc(1020px * var(--ui-scale, 1)),95vw);height:min(calc(700px * var(--ui-scale, 1)),90vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);";
+  dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:calc(12px * var(--ui-scale, 1));width:min(calc(1020px * var(--ui-scale, 1)),95vw);height:min(calc(700px * var(--ui-scale, 1)),90vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);";
 
   const topBar = document.createElement("div");
-  topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:calc(12px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));background:#1e1e26;border-bottom:1px solid #3f3f46;";
+  topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:calc(12px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
   topBar.innerHTML = '<strong style="font-size:calc(14px * var(--ui-scale, 1));">Diagram &amp; Arrow Designer (Mermaid)</strong>';
 
   const topBtns = document.createElement("div");
@@ -243,12 +247,12 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.textContent = "Cancel";
-  cancelBtn.style.cssText = "background:#2e2e38;color:#e4e4e7;border:1px solid #444;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));";
+  cancelBtn.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));";
 
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.textContent = saveLabel;
-  saveBtn.style.cssText = "background:#2563eb;color:#fff;border:none;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));font-weight:600;";
+  saveBtn.style.cssText = "background:var(--accent, #0969da);color:var(--on-accent, #ffffff);border:none;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));font-weight:600;";
 
   topBtns.append(cancelBtn, saveBtn);
   topBar.appendChild(topBtns);
@@ -256,13 +260,13 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
   const body = document.createElement("div");
   body.style.cssText = "display:grid;grid-template-columns:1.2fr 0.8fr;flex:1;overflow:hidden;";
   const leftPane = document.createElement("div");
-  leftPane.style.cssText = "padding:calc(14px * var(--ui-scale, 1));overflow-y:auto;border-right:1px solid #3f3f46;display:flex;flex-direction:column;gap:calc(14px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));";
+  leftPane.style.cssText = "padding:calc(14px * var(--ui-scale, 1));overflow-y:auto;border-right:1px solid var(--border, #d0d7de);display:flex;flex-direction:column;gap:calc(14px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));";
   const rightPane = document.createElement("div");
-  rightPane.style.cssText = "padding:calc(14px * var(--ui-scale, 1));display:flex;flex-direction:column;gap:calc(10px * var(--ui-scale, 1));background:#111116;overflow:hidden;";
+  rightPane.style.cssText = "padding:calc(14px * var(--ui-scale, 1));display:flex;flex-direction:column;gap:calc(10px * var(--ui-scale, 1));background:var(--bg, #ffffff);overflow:hidden;";
   const previewBox = document.createElement("div");
-  previewBox.style.cssText = "flex:1;background:#ffffff;border-radius:calc(8px * var(--ui-scale, 1));padding:calc(12px * var(--ui-scale, 1));display:flex;align-items:center;justify-content:center;overflow:auto;color:#111;";
+  previewBox.style.cssText = "flex:1;background:#ffffff;border:1px solid var(--border, #d0d7de);border-radius:calc(8px * var(--ui-scale, 1));padding:calc(12px * var(--ui-scale, 1));display:flex;align-items:center;justify-content:center;overflow:auto;color:#111;";
   const codePreview = document.createElement("textarea");
-  codePreview.style.cssText = "height:calc(130px * var(--ui-scale, 1));background:#18181f;color:#a5f3fc;border:1px solid #2e2e3a;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(8px * var(--ui-scale, 1));font-family:monospace;font-size:calc(11px * var(--ui-scale, 1));resize:none;";
+  codePreview.style.cssText = "height:calc(130px * var(--ui-scale, 1));background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(8px * var(--ui-scale, 1));font-family:monospace;font-size:calc(11px * var(--ui-scale, 1));resize:none;";
 
   const renderLivePreview = async () => {
     const fenced = serializeMermaidState(state);
@@ -278,7 +282,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
       const svgEl = previewBox.querySelector("svg");
       if (svgEl) svgEl.style.zoom = String((Number(state.scalePct) || 100) / 100);
     } catch (err) {
-      previewBox.innerHTML = `<div style="color:#dc2626;font-size:calc(12px * var(--ui-scale, 1));">Preview syntax error: ${err.message}</div>`;
+      previewBox.innerHTML = `<div style="color:var(--danger, #b42318);font-size:calc(12px * var(--ui-scale, 1));">Preview syntax error: ${err.message}</div>`;
     }
   };
 
@@ -292,12 +296,12 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
     leftPane.innerHTML = "";
     if (state.rawFallback) {
       const warn = document.createElement("div");
-      warn.style.cssText = "background:#2e2e38;padding:calc(10px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));line-height:1.4;";
+      warn.style.cssText = "background:var(--surface, #f6f8fa);padding:calc(10px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));line-height:1.4;";
       warn.textContent = "Editing in raw Mermaid syntax mode. Edit code on the right or reset to visual builder.";
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
       resetBtn.textContent = "Reset to Visual Flowchart Builder";
-      resetBtn.style.cssText = "margin-top:calc(8px * var(--ui-scale, 1));background:#2563eb;color:#fff;border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));";
+      resetBtn.style.cssText = "margin-top:calc(8px * var(--ui-scale, 1));background:var(--accent, #0969da);color:var(--on-accent, #ffffff);border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));";
       resetBtn.onclick = () => {
         state.rawFallback = false;
         rebuildControls();
@@ -309,10 +313,10 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
     }
 
     const metaRow = document.createElement("div");
-    metaRow.style.cssText = "display:flex;flex-wrap:wrap;gap:calc(12px * var(--ui-scale, 1));align-items:center;background:#22222b;padding:calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));border-radius:calc(8px * var(--ui-scale, 1));";
+    metaRow.style.cssText = "display:flex;flex-wrap:wrap;gap:calc(12px * var(--ui-scale, 1));align-items:center;background:var(--surface, #f6f8fa);padding:calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));border-radius:calc(8px * var(--ui-scale, 1));";
     metaRow.innerHTML = `
       <label>Direction:
-        <select id="m-dir" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
+        <select id="m-dir" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
           <option value="LR" ${state.direction === "LR" ? "selected" : ""}>Left → Right (LR)</option>
           <option value="TD" ${state.direction === "TD" ? "selected" : ""}>Top → Bottom (TD)</option>
           <option value="RL" ${state.direction === "RL" ? "selected" : ""}>Right → Left (RL)</option>
@@ -320,7 +324,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
         </select>
       </label>
       <label>Theme:
-        <select id="m-theme" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
+        <select id="m-theme" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
           <option value="neutral" ${state.theme === "neutral" ? "selected" : ""}>Neutral</option>
           <option value="default" ${state.theme === "default" ? "selected" : ""}>Default</option>
           <option value="forest" ${state.theme === "forest" ? "selected" : ""}>Forest</option>
@@ -328,11 +332,11 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
         </select>
       </label>
       <label style="display:inline-flex;align-items:center;gap:calc(6px * var(--ui-scale, 1));">Scale:
-        <input id="m-scale" type="range" min="50" max="260" step="10" value="${state.scalePct}" style="width:calc(90px * var(--ui-scale, 1));cursor:pointer;">
-        <span id="m-scale-val" style="font-family:monospace;min-width:calc(38px * var(--ui-scale, 1));color:#93c5fd;">${state.scalePct}%</span>
+        <input id="m-scale" type="range" min="50" max="260" step="10" value="${state.scalePct}" style="width:calc(90px * var(--ui-scale, 1));cursor:pointer;accent-color:var(--accent, #0969da);">
+        <span id="m-scale-val" style="font-family:monospace;min-width:calc(38px * var(--ui-scale, 1));color:var(--accent, #0969da);">${state.scalePct}%</span>
       </label>
       <label>Viewport Width:
-        <select id="m-vw" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
+        <select id="m-vw" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
           <option value="auto" ${state.viewportWidth === "auto" ? "selected" : ""}>Auto</option>
           <option value="50%" ${state.viewportWidth === "50%" ? "selected" : ""}>50% (Half Slide)</option>
           <option value="70%" ${state.viewportWidth === "70%" ? "selected" : ""}>70%</option>
@@ -341,7 +345,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
         </select>
       </label>
       <label>Max Height:
-        <select id="m-vh" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
+        <select id="m-vh" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
           <option value="auto" ${state.viewportHeight === "auto" ? "selected" : ""}>Auto (Unbounded)</option>
           <option value="320px" ${state.viewportHeight === "320px" ? "selected" : ""}>320px (Compact)</option>
           <option value="440px" ${state.viewportHeight === "440px" ? "selected" : ""}>440px (Medium)</option>
@@ -350,7 +354,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
         </select>
       </label>
       <label>Align:
-        <select id="m-align" style="background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
+        <select id="m-align" style="background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));margin-left:calc(4px * var(--ui-scale, 1));">
           <option value="center" ${state.align === "center" ? "selected" : ""}>Center</option>
           <option value="left" ${state.align === "left" ? "selected" : ""}>Left</option>
           <option value="right" ${state.align === "right" ? "selected" : ""}>Right</option>
@@ -377,7 +381,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
     const addNodeBtn = document.createElement("button");
     addNodeBtn.type = "button";
     addNodeBtn.textContent = "+ Add Node";
-    addNodeBtn.style.cssText = "background:#15803d;color:#fff;border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));font-weight:600;";
+    addNodeBtn.style.cssText = "background:var(--success, #1f7350);color:var(--on-accent, #ffffff);border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));font-weight:600;";
     addNodeBtn.onclick = () => {
       let idx = state.nodes.length + 1;
       let nextId = "N" + idx;
@@ -391,19 +395,19 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
 
     state.nodes.forEach((n, nIdx) => {
       const row = document.createElement("div");
-      row.style.cssText = "display:grid;grid-template-columns:calc(42px * var(--ui-scale, 1)) 1fr calc(105px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(24px * var(--ui-scale, 1));gap:calc(5px * var(--ui-scale, 1));align-items:center;background:#22222b;padding:calc(6px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));";
+      row.style.cssText = "display:grid;grid-template-columns:calc(42px * var(--ui-scale, 1)) 1fr calc(105px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1)) calc(24px * var(--ui-scale, 1));gap:calc(5px * var(--ui-scale, 1));align-items:center;background:var(--surface, #f6f8fa);padding:calc(6px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));";
       const idBadge = document.createElement("span");
       idBadge.textContent = n.id;
-      idBadge.style.cssText = "font-family:monospace;font-weight:700;color:#93c5fd;";
+      idBadge.style.cssText = "font-family:monospace;font-weight:700;color:var(--accent, #0969da);";
 
       const lblInput = document.createElement("input");
       lblInput.type = "text";
       lblInput.value = n.label;
-      lblInput.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));width:100%;box-sizing:border-box;";
+      lblInput.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));width:100%;box-sizing:border-box;";
       lblInput.oninput = () => { n.label = lblInput.value; renderLivePreview(); };
 
       const shapeSel = document.createElement("select");
-      shapeSel.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));";
+      shapeSel.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));";
       [["rect", "Box [ ]"], ["round", "Rounded ( )"], ["stadium", "Pill ([ ])"], ["diamond", "Decision { }"], ["circle", "Circle (( ))"], ["cylinder", "Database [( )]"]].forEach(([val, txt]) => {
         const opt = document.createElement("option");
         opt.value = val;
@@ -426,7 +430,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.textContent = "×";
-      delBtn.style.cssText = "background:#5c2328;color:#fff;border:none;border-radius:calc(4px * var(--ui-scale, 1));height:calc(24px * var(--ui-scale, 1));cursor:pointer;font-weight:700;";
+      delBtn.style.cssText = "background:var(--danger, #b42318);color:var(--on-accent, #ffffff);border:none;border-radius:calc(4px * var(--ui-scale, 1));height:calc(24px * var(--ui-scale, 1));cursor:pointer;font-weight:700;";
       delBtn.onclick = () => {
         const removedId = n.id;
         state.nodes.splice(nIdx, 1);
@@ -453,7 +457,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
     const addEdgeBtn = document.createElement("button");
     addEdgeBtn.type = "button";
     addEdgeBtn.textContent = "+ Add Arrow";
-    addEdgeBtn.style.cssText = "background:#15803d;color:#fff;border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));font-weight:600;";
+    addEdgeBtn.style.cssText = "background:var(--success, #1f7350);color:var(--on-accent, #ffffff);border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));font-weight:600;";
     addEdgeBtn.onclick = () => {
       if (state.nodes.length < 2) return;
       state.edges.push({ from: state.nodes[0].id, to: state.nodes[state.nodes.length - 1].id, type: "-->", label: "" });
@@ -465,10 +469,10 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
 
     state.edges.forEach((edge, eIdx) => {
       const row = document.createElement("div");
-      row.style.cssText = "display:grid;grid-template-columns:1fr calc(94px * var(--ui-scale, 1)) 1fr 1fr calc(24px * var(--ui-scale, 1));gap:calc(5px * var(--ui-scale, 1));align-items:center;background:#22222b;padding:calc(6px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));";
+      row.style.cssText = "display:grid;grid-template-columns:1fr calc(94px * var(--ui-scale, 1)) 1fr 1fr calc(24px * var(--ui-scale, 1));gap:calc(5px * var(--ui-scale, 1));align-items:center;background:var(--surface, #f6f8fa);padding:calc(6px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));";
       const makeNodeSel = (curId, onChange) => {
         const sel = document.createElement("select");
-        sel.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));width:100%;";
+        sel.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));width:100%;";
         state.nodes.forEach((nd) => {
           const opt = document.createElement("option");
           opt.value = nd.id;
@@ -480,7 +484,7 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
         return sel;
       };
       const typeSel = document.createElement("select");
-      typeSel.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));";
+      typeSel.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));";
       [["-->", "Solid →"], ["-.->", "Dashed ⇢"], ["==>", "Thick ⇒"], ["---", "Line —"]].forEach(([v, t]) => {
         const opt = document.createElement("option");
         opt.value = v;
@@ -494,13 +498,13 @@ export async function openMermaidDesignerModal({ initialBlock = "", saveLabel = 
       edgeLbl.type = "text";
       edgeLbl.value = edge.label || "";
       edgeLbl.placeholder = "Arrow label";
-      edgeLbl.style.cssText = "background:#18181f;color:#fff;border:1px solid #444;border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));width:100%;box-sizing:border-box;";
+      edgeLbl.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));width:100%;box-sizing:border-box;";
       edgeLbl.oninput = () => { edge.label = edgeLbl.value; renderLivePreview(); };
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.textContent = "×";
-      delBtn.style.cssText = "background:#5c2328;color:#fff;border:none;border-radius:calc(4px * var(--ui-scale, 1));height:calc(24px * var(--ui-scale, 1));cursor:pointer;font-weight:700;";
+      delBtn.style.cssText = "background:var(--danger, #b42318);color:var(--on-accent, #ffffff);border:none;border-radius:calc(4px * var(--ui-scale, 1));height:calc(24px * var(--ui-scale, 1));cursor:pointer;font-weight:700;";
       delBtn.onclick = () => { state.edges.splice(eIdx, 1); rebuildControls(); renderLivePreview(); };
 
       row.append(makeNodeSel(edge.from, (v) => { edge.from = v; renderLivePreview(); }), typeSel, makeNodeSel(edge.to, (v) => { edge.to = v; renderLivePreview(); }), edgeLbl, delBtn);
