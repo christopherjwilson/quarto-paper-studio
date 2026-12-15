@@ -1,7 +1,7 @@
 // app/src/slide-image.js
 // Native drag-to-move and corner-resize gizmo for images inside the Slide Editor iframe.
 
-import { isPlaceholderImage } from "./qmd-utils.js";
+import { isPlaceholderImage, unwrapMarkdownDest } from "./qmd-utils.js";
 
 export function createSlideImageController(ctx) {
   let activeImg = null;
@@ -37,6 +37,43 @@ export function createSlideImageController(ctx) {
     }
     return lines.join("\n");
   };
+
+  // Normalise a Markdown destination or a rendered <img> src for comparison:
+  // Reveal percent-encodes spaces etc. in data-src, and paths may carry a
+  // leading ./ or / depending on how the preview URL was built.
+  const normalizeImageSrc = (src) => {
+    let s = unwrapMarkdownDest(src).trim();
+    s = s.split(/[?#]/)[0];
+    try {
+      s = decodeURIComponent(s);
+    } catch {}
+    return s.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+  };
+
+  // Markdown image destinations in a slide, in source order, fence-aware —
+  // the same enumeration replaceNthImageInSlide() indexes into. Figures a
+  // code chunk generates at render time (<base>_files/figure-<format>/…)
+  // have no entry here, which is how they are told apart from real images.
+  const markdownImageSrcs = (slideSource) => {
+    const srcs = [];
+    let inFence = false;
+    for (const line of String(slideSource || "").split("\n")) {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      for (const m of line.matchAll(/!\[([^\]]*)\]\(([^)]+)\)(\{[^}]*\})?/g)) {
+        // Drop an optional quoted title; keep unquoted paths with spaces intact.
+        const raw = unwrapMarkdownDest(m[2]).replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, "");
+        srcs.push(normalizeImageSrc(raw));
+      }
+    }
+    return srcs;
+  };
+
+  const isRenderedFigureSrc = (normalizedSrc) =>
+    /(?:^|\/)figure-[^/]+\//.test(normalizedSrc) || /(?:^|\/)[^/]+_files\//.test(normalizedSrc);
 
   const mergeAbsoluteAttrs = (existingAttrBlock, { top, left, width }) => {
     const inner = existingAttrBlock
@@ -331,13 +368,50 @@ export function createSlideImageController(ctx) {
       doc.__qpsImgOutsideBound = true;
       doc.addEventListener("pointerdown", (e) => {
         if (gizmoEl && gizmoEl.contains(e.target)) return;
-        if (e.target && e.target.tagName === "IMG" && e.target.closest(".reveal .slides section")) return;
+        if (e.target?.dataset?.qpsImgBound && e.target.tagName === "IMG" && e.target.closest(".reveal .slides section")) return;
         hideGizmo();
       });
     }
 
+    // Map each rendered <img> back to the Markdown image it came from, by src.
+    // The DOM index cannot be used as the Markdown index: chunk-generated
+    // figures are <img>s with no Markdown image behind them, so they shift
+    // every following index — persisting geometry for one matched nothing
+    // (silently dropped on pointer-up) or, on a mixed slide, the wrong
+    // Markdown image. Only matched images get the move/resize/replace/delete
+    // gizmo; a rendered figure's size/position lives in its chunk options
+    // (#| fig-width / #| fig-height), with no Markdown attributes to save to.
+    let mdSrcs = null;
+    try {
+      const { slides } = ctx.splitSlides(ctx.getQmd());
+      if (slides && slides[slideIdx]) mdSrcs = markdownImageSrcs(slides[slideIdx]);
+    } catch {
+      mdSrcs = null;
+    }
+    const usedMdIdx = new Set();
+    let fallbackImgIdx = 0;
+
     const imgs = Array.from(sec.querySelectorAll("img")).filter((img) => !img.closest(".mermaid"));
-    imgs.forEach((img, imgIdx) => {
+    imgs.forEach((img) => {
+      const normSrc = normalizeImageSrc(img.getAttribute("data-src") || img.getAttribute("src") || "");
+      let imgIdx = -1;
+      if (mdSrcs) {
+        imgIdx = mdSrcs.findIndex((mdSrc, i) => !usedMdIdx.has(i) && mdSrc && mdSrc === normSrc);
+        if (imgIdx < 0) {
+          imgIdx = mdSrcs.findIndex((mdSrc, i) => !usedMdIdx.has(i) && mdSrc && normSrc.endsWith(`/${mdSrc}`));
+        }
+        if (imgIdx >= 0) usedMdIdx.add(imgIdx);
+      } else if (!isRenderedFigureSrc(normSrc)) {
+        // No slide source to match against: fall back to sequential Markdown
+        // indices for anything that is not obviously a rendered figure.
+        imgIdx = fallbackImgIdx++;
+      }
+      if (imgIdx < 0) {
+        if (isRenderedFigureSrc(normSrc) && !img.getAttribute("title")) {
+          img.title = "Rendered figure — its size is set by the code chunk (#| fig-width / #| fig-height); edit the chunk in the text editor";
+        }
+        return;
+      }
       img.style.cursor = "move";
       img.setAttribute("draggable", "false");
       if (img.dataset.qpsImgBound) return;
