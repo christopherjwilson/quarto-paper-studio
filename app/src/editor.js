@@ -4,6 +4,10 @@
 import { EditorState, Compartment } from "@codemirror/state";
 
 export const editableCompartment = new Compartment();
+// Rich live-preview decorations (widgets, YAML fold, citation/math
+// rendering). Source mode reconfigures this compartment to [] so the same
+// buffer shows as plain raw text; Edit/Split restore RICH_EXTENSIONS.
+export const richCompartment = new Compartment();
 import { EditorView, keymap, highlightActiveLine, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { syntaxHighlighting, HighlightStyle, bracketMatching } from "@codemirror/language";
@@ -24,6 +28,17 @@ const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.meta, color: "var(--muted)" }
 ]);
 
+export const RICH_EXTENSIONS = [
+  livePreviewPlugin,
+  yamlFoldField,
+  bibEntriesField,
+  blockWidgetsField,
+  blockMeasurePlugin,
+  expandedBlockNavKeymap,
+  expandedBlockClickHandler,
+  inlineWidgetsPlugin
+];
+
 export function createQuartoEditorState({ initialDoc, onDocChange, extraExtensions = [] }) {
   const updateListener = EditorView.updateListener.of((update) => {
     if (update.docChanged && onDocChange) {
@@ -43,14 +58,7 @@ export function createQuartoEditorState({ initialDoc, onDocChange, extraExtensio
       EditorView.lineWrapping,
       markdown(),
       syntaxHighlighting(markdownHighlightStyle),
-      livePreviewPlugin,
-      yamlFoldField,
-      bibEntriesField,
-      blockWidgetsField,
-      blockMeasurePlugin,
-      expandedBlockNavKeymap,
-      expandedBlockClickHandler,
-      inlineWidgetsPlugin,
+      richCompartment.of(RICH_EXTENSIONS),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       updateListener,
       ...extraExtensions

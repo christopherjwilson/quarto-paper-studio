@@ -4147,6 +4147,42 @@ body.mode-slides #btn-outline-toggle {
 }
 
 /* ==========================================================================
+   UI v7 — Source mode (raw .qmd text in the main editor)
+   Layout mirrors Edit mode; !important on the preview pane because the
+   legacy `body:not(.mode-edit) #preview-pane { display:flex }` rule would
+   otherwise match source mode and show the preview.
+   ========================================================================== */
+body.mode-source #preview-pane {
+  display: none !important;
+}
+
+body.mode-source #editor-pane {
+  border-right: none;
+}
+
+body.mode-source .cm-scroller {
+  justify-content: center;
+}
+
+body.mode-source .cm-content {
+  width: 100%;
+  max-width: var(--editor-width, 760px);
+  flex-grow: 0;
+}
+
+/* Source segment: code-type treatment so the raw view reads differently
+   from the rich Editor at a glance (monospace label + </> glyph). */
+.mode-seg-source {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.mode-seg-source .seg-source-icon {
+  opacity: 0.7;
+  margin-right: 2px;
+  font-size: 10px;
+}
+
+/* ==========================================================================
    UI v4 — File/View/Advanced menus (left), icon columns, zoom submenus
    ========================================================================== */
 
