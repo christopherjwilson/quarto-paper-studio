@@ -4686,10 +4686,6 @@ body.mode-slides #btn-outline-toggle {
   background: var(--hover-bg, #eaeef2);
 }
 
-.qps-overlay-btn-accent {
-  color: var(--accent, #0969da);
-}
-
 .qps-overlay-btn-primary {
   background: var(--accent, #0969da);
   color: var(--on-accent, #ffffff);

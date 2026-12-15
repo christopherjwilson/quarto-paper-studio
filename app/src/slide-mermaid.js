@@ -76,34 +76,6 @@ export function createSlideMermaid(ctx) {
     await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
   };
 
-  const cycleDiagramViewport = async (slideIdx, mermaidIdx) => {
-    const presets = [
-      { viewportWidth: "auto", viewportHeight: "auto" },
-      { viewportWidth: "100%", viewportHeight: "520px" },
-      { viewportWidth: "85%", viewportHeight: "420px" },
-      { viewportWidth: "65%", viewportHeight: "340px" }
-    ];
-    const qmd = ctx.getQmd();
-    const parsed = ctx.splitSlides(qmd);
-    if (!parsed.slides[slideIdx]) return;
-    let counter = 0;
-    parsed.slides[slideIdx] = parsed.slides[slideIdx].replace(
-      /```\{mermaid[^\}]*\}[\s\S]*?```/g,
-      (full) => {
-        if (counter++ !== mermaidIdx) return full;
-        const st = parseMermaidBlock(full);
-        const curIdx = presets.findIndex(
-          (p) => p.viewportWidth === (st.viewportWidth || "auto") && p.viewportHeight === (st.viewportHeight || "auto")
-        );
-        const next = presets[(curIdx + 1) % presets.length];
-        st.viewportWidth = next.viewportWidth;
-        st.viewportHeight = next.viewportHeight;
-        return serializeMermaidState(st);
-      }
-    );
-    await ctx.saveQmd(`${parsed.frontmatter}\n${parsed.slides.join("\n\n")}\n`);
-  };
-
   const openEditor = async (slideIdx, mermaidIdx) => {
     const qmd = ctx.getQmd();
     const { slides } = ctx.splitSlides(qmd);
@@ -137,7 +109,6 @@ export function createSlideMermaid(ctx) {
     bar.innerHTML = `
       <button type="button" id="qps-mermaid-zoom-out" class="qps-overlay-btn" title="Shrink (-20%)">−</button>
       <button type="button" id="qps-mermaid-zoom-in" class="qps-overlay-btn" title="Enlarge (+20%)">+</button>
-      <button type="button" id="qps-mermaid-vp" class="qps-overlay-btn qps-overlay-btn-accent" title="Cycle Viewport Bounds (Auto / 520px / 420px / 340px)">Viewport</button>
       <button type="button" id="qps-mermaid-edit" class="qps-overlay-btn qps-overlay-btn-primary">Edit Diagram</button>
       <button type="button" id="qps-mermaid-del" class="qps-overlay-btn qps-overlay-btn-danger">Delete</button>
     `;
@@ -151,11 +122,10 @@ export function createSlideMermaid(ctx) {
     const iframeRect = iframeEl.getBoundingClientRect();
     const rect = container.getBoundingClientRect();
     bar.style.display = "inline-flex";
-    bar.style.top = `${Math.max(48, iframeRect.top + rect.top - 14)}px`; bar.style.left = `${Math.max(220, iframeRect.left + rect.right - 210)}px`;
+    bar.style.top = `${Math.max(48, iframeRect.top + rect.top - 14)}px`; bar.style.left = `${Math.max(220, iframeRect.left + rect.right - (bar.offsetWidth || 210))}px`;
 
     document.getElementById("qps-mermaid-zoom-out").onclick = (e) => { e.stopPropagation(); stepDiagramScale(slideIdx, mermaidIdx, -20); };
     document.getElementById("qps-mermaid-zoom-in").onclick = (e) => { e.stopPropagation(); stepDiagramScale(slideIdx, mermaidIdx, 20); };
-    document.getElementById("qps-mermaid-vp").onclick = (e) => { e.stopPropagation(); cycleDiagramViewport(slideIdx, mermaidIdx); };
     document.getElementById("qps-mermaid-edit").onclick = (e) => { e.stopPropagation(); openEditor(slideIdx, mermaidIdx); };
     document.getElementById("qps-mermaid-del").onclick = (e) => { e.stopPropagation(); deleteDiagram(slideIdx, mermaidIdx); };
   };
