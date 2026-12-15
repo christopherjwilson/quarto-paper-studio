@@ -483,29 +483,29 @@ export function createSlideTheme(ctx) {
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(15, 23, 42, 0.45);z-index:20060;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:var(--text, #1f2328);";
 
     const dialog = document.createElement("div");
-    dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:12px;width:min(1040px,95vw);height:min(810px,94vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:12px;";
+    dialog.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:calc(12px * var(--ui-scale, 1));width:min(calc(1040px * var(--ui-scale, 1)),95vw);height:min(calc(810px * var(--ui-scale, 1)),94vh);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.6);font-size:calc(12px * var(--ui-scale, 1));";
 
     const topBar = document.createElement("div");
-    topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
-    topBar.innerHTML = '<strong style="font-size:14px;">Slide Theme, Layout &amp; Chrome Designer</strong>';
+    topBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:calc(12px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
+    topBar.innerHTML = '<strong style="font-size:calc(14px * var(--ui-scale, 1));">Slide Theme, Layout &amp; Chrome Designer</strong>';
 
     const topBtns = document.createElement("div");
-    topBtns.style.cssText = "display:flex;gap:8px;";
+    topBtns.style.cssText = "display:flex;gap:calc(8px * var(--ui-scale, 1));";
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
     cancelBtn.textContent = "Cancel";
-    cancelBtn.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:6px 12px;cursor:pointer;";
+    cancelBtn.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));cursor:pointer;";
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
     saveBtn.textContent = "Apply & Save Theme";
-    saveBtn.style.cssText = "background:var(--accent, #0969da);color:#fff;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;font-weight:600;";
+    saveBtn.style.cssText = "background:var(--accent, #0969da);color:#fff;border:none;border-radius:calc(6px * var(--ui-scale, 1));padding:calc(6px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));cursor:pointer;font-weight:600;";
     topBtns.append(cancelBtn, saveBtn);
     topBar.appendChild(topBtns);
 
     const presetBar = document.createElement("div");
-    presetBar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
+    presetBar.style.cssText = "display:flex;flex-wrap:wrap;gap:calc(8px * var(--ui-scale, 1));align-items:center;padding:calc(8px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));background:var(--surface, #f6f8fa);border-bottom:1px solid var(--border, #d0d7de);";
     const presetSel = document.createElement("select");
-    presetSel.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:5px;padding:4px 8px;min-width:230px;";
+    presetSel.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(5px * var(--ui-scale, 1));padding:calc(4px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));min-width:calc(230px * var(--ui-scale, 1));";
     // Built-in presets live in the visual gallery below; this select is
     // only for the user's own saved presets.
     const refreshPresets = (selected = "") => {
@@ -523,17 +523,17 @@ export function createSlideTheme(ctx) {
     const savePresetBtn = document.createElement("button");
     savePresetBtn.type = "button";
     savePresetBtn.textContent = "+ Save as Preset";
-    savePresetBtn.style.cssText = "background:var(--success, #1a7f37);color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11px;font-weight:600;";
+    savePresetBtn.style.cssText = "background:var(--success, #1a7f37);color:#fff;border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));font-weight:600;";
 
     const delPresetBtn = document.createElement("button");
     delPresetBtn.type = "button";
     delPresetBtn.textContent = "Delete Preset";
-    delPresetBtn.style.cssText = "background:var(--danger, #b42318);color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11px;display:none;";
+    delPresetBtn.style.cssText = "background:var(--danger, #b42318);color:#fff;border:none;border-radius:calc(5px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));cursor:pointer;font-size:calc(11px * var(--ui-scale, 1));display:none;";
 
     presetBar.append("Your presets:", presetSel, savePresetBtn, delPresetBtn);
 
     const tabBar = document.createElement("div");
-    tabBar.style.cssText = "display:flex;gap:4px;padding:8px 16px 0;background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
+    tabBar.style.cssText = "display:flex;gap:calc(4px * var(--ui-scale, 1));padding:calc(8px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1)) 0;background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
     let activeTab = "chrome";
     const tabButtons = {};
     [
@@ -544,7 +544,7 @@ export function createSlideTheme(ctx) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = label;
-      btn.style.cssText = "padding:8px 12px;border:1px solid var(--border, #d0d7de);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-size:12px;font-weight:600;";
+      btn.style.cssText = "padding:calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));border:1px solid var(--border, #d0d7de);border-bottom:none;border-radius:calc(8px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1)) 0 0;cursor:pointer;font-size:calc(12px * var(--ui-scale, 1));font-weight:600;";
       btn.onclick = () => { activeTab = id; renderTab(); };
       tabButtons[id] = btn;
       tabBar.appendChild(btn);
@@ -553,14 +553,14 @@ export function createSlideTheme(ctx) {
     const body = document.createElement("div");
     body.style.cssText = "display:grid;grid-template-columns:1.25fr 0.75fr;flex:1;overflow:hidden;";
     const leftPane = document.createElement("div");
-    leftPane.style.cssText = "padding:16px;overflow-y:auto;border-right:1px solid var(--border, #d0d7de);display:flex;flex-direction:column;gap:10px;";
+    leftPane.style.cssText = "padding:calc(16px * var(--ui-scale, 1));overflow-y:auto;border-right:1px solid var(--border, #d0d7de);display:flex;flex-direction:column;gap:calc(10px * var(--ui-scale, 1));";
     const rightPane = document.createElement("div");
-    rightPane.style.cssText = "padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--bg, #ffffff);overflow-y:auto;";
+    rightPane.style.cssText = "padding:calc(16px * var(--ui-scale, 1));display:flex;flex-direction:column;gap:calc(12px * var(--ui-scale, 1));background:var(--bg, #ffffff);overflow-y:auto;";
 
     const previewFrame = document.createElement("div");
-    previewFrame.style.cssText = "border-radius:8px;border:1px solid var(--border, #d0d7de);padding:18px;min-height:220px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,0.4);";
+    previewFrame.style.cssText = "border-radius:calc(8px * var(--ui-scale, 1));border:1px solid var(--border, #d0d7de);padding:calc(18px * var(--ui-scale, 1));min-height:calc(220px * var(--ui-scale, 1));display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,0.4);";
     const sectionPreviewFrame = document.createElement("div");
-    sectionPreviewFrame.style.cssText = "border-radius:8px;border:1px solid var(--border, #d0d7de);padding:18px;min-height:105px;display:flex;align-items:center;justify-content:center;text-align:center;";
+    sectionPreviewFrame.style.cssText = "border-radius:calc(8px * var(--ui-scale, 1));border:1px solid var(--border, #d0d7de);padding:calc(18px * var(--ui-scale, 1));min-height:calc(105px * var(--ui-scale, 1));display:flex;align-items:center;justify-content:center;text-align:center;";
 
     const BASE_PALETTES = {
       default: { bg: "#ffffff", fg: "#191919", h: "#191919", link: "#2a76dd" },
@@ -593,10 +593,10 @@ export function createSlideTheme(ctx) {
     }
 
     const galleryWrap = document.createElement("div");
-    galleryWrap.style.cssText = "padding:10px 16px 12px;background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
+    galleryWrap.style.cssText = "padding:calc(10px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));background:var(--bg, #ffffff);border-bottom:1px solid var(--border, #d0d7de);";
     const galleryHead = document.createElement("div");
-    galleryHead.style.cssText = "display:flex;align-items:baseline;gap:10px;margin-bottom:8px;";
-    galleryHead.innerHTML = '<strong style="font-size:12px;">Built-in themes</strong><span style="color:var(--muted, #59636e);font-size:11px;">Click a theme to apply it, then fine-tune in the tabs below. The strip at the bottom of each card shows its section-slide colour.</span>';
+    galleryHead.style.cssText = "display:flex;align-items:baseline;gap:calc(10px * var(--ui-scale, 1));margin-bottom:calc(8px * var(--ui-scale, 1));";
+    galleryHead.innerHTML = '<strong style="font-size:calc(12px * var(--ui-scale, 1));">Built-in themes</strong><span style="color:var(--muted, #59636e);font-size:calc(11px * var(--ui-scale, 1));">Click a theme to apply it, then fine-tune in the tabs below. The strip at the bottom of each card shows its section-slide colour.</span>';
     const galleryEl = document.createElement("div");
     galleryEl.className = "qps-theme-gallery";
     Object.keys(BUILTIN_PRESETS).forEach((name) => {
@@ -645,15 +645,15 @@ export function createSlideTheme(ctx) {
 
       previewFrame.innerHTML = `
         <div>
-          <div style="font-family:${state.headingFont};font-size:${slideH2Px}px;font-weight:700;color:${activeH};margin-bottom:10px;">
+          <div style="font-family:${state.headingFont};font-size:${slideH2Px}px;font-weight:700;color:${activeH};margin-bottom:calc(10px * var(--ui-scale, 1));">
             Content Slide Title (##)
           </div>
-          <ul style="margin:0;padding-left:20px;font-size:${bodyPx}px;line-height:1.45;">
+          <ul style="margin:0;padding-left:calc(20px * var(--ui-scale, 1));font-size:${bodyPx}px;line-height:1.45;">
             <li>Regular slide bullet text</li>
             <li>Highlight with <span style="color:${activeLink};text-decoration:underline;">accent link</span></li>
           </ul>
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:8px;border-top:1px solid rgba(128,128,128,0.25);font-size:11px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:calc(16px * var(--ui-scale, 1));padding-top:calc(8px * var(--ui-scale, 1));border-top:1px solid rgba(128,128,128,0.25);font-size:calc(11px * var(--ui-scale, 1));">
           <span style="color:${state.customColors ? state.footerColor : activeFg};">${state.footer || "(No footer)"}</span>
           <span style="color:${state.customColors ? state.pageNumColor : activeLink};font-family:monospace;">${state.logo ? `[Logo: ${state.logo}] ` : ""}${state.slideNumber === "false" ? "" : (state.slideNumber === "c" ? "2" : "2 / 10")}</span>
         </div>
@@ -671,7 +671,7 @@ export function createSlideTheme(ctx) {
 
     const makeRow = (labelText, controlEl) => {
       const row = document.createElement("div");
-      row.style.cssText = "display:grid;grid-template-columns:195px 1fr;gap:10px;align-items:center;background:var(--surface, #f6f8fa);padding:8px 10px;border-radius:6px;";
+      row.style.cssText = "display:grid;grid-template-columns:calc(195px * var(--ui-scale, 1)) 1fr;gap:calc(10px * var(--ui-scale, 1));align-items:center;background:var(--surface, #f6f8fa);padding:calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));border-radius:calc(6px * var(--ui-scale, 1));";
       const lbl = document.createElement("label");
       lbl.textContent = labelText;
       lbl.style.cssText = "color:var(--text, #1f2328);font-weight:500;";
@@ -684,14 +684,14 @@ export function createSlideTheme(ctx) {
       inp.type = "text";
       inp.value = state[key] || "";
       inp.placeholder = placeholder;
-      inp.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:4px;padding:5px 8px;font-size:12px;width:100%;box-sizing:border-box;";
+      inp.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));width:100%;box-sizing:border-box;";
       inp.oninput = () => { state[key] = inp.value; updateLivePreview(); };
       return inp;
     };
 
     const makeSelect = (key, options, onCustom = null) => {
       const sel = document.createElement("select");
-      sel.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:4px;padding:5px 8px;font-size:12px;width:100%;";
+      sel.style.cssText = "background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));font-size:calc(12px * var(--ui-scale, 1));width:100%;";
       options.forEach(([v, t]) => {
         const o = document.createElement("option");
         o.value = v;
@@ -709,7 +709,7 @@ export function createSlideTheme(ctx) {
 
     const makeCheckbox = (key, desc) => {
       const wrap = document.createElement("label");
-      wrap.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;";
+      wrap.style.cssText = "display:flex;align-items:center;gap:calc(8px * var(--ui-scale, 1));cursor:pointer;";
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = Boolean(state[key]);
@@ -723,11 +723,11 @@ export function createSlideTheme(ctx) {
 
     const makeColorAndSize = (colorKey, sizeKey, minPx, maxPx) => {
       const wrap = document.createElement("div");
-      wrap.style.cssText = "display:flex;align-items:center;gap:10px;";
+      wrap.style.cssText = "display:flex;align-items:center;gap:calc(10px * var(--ui-scale, 1));";
       const picker = document.createElement("input");
       picker.type = "color";
       picker.value = state[colorKey] || "#111827";
-      picker.style.cssText = "width:32px;height:26px;border:none;background:none;cursor:pointer;padding:0;";
+      picker.style.cssText = "width:calc(32px * var(--ui-scale, 1));height:calc(26px * var(--ui-scale, 1));border:none;background:none;cursor:pointer;padding:0;";
       picker.oninput = () => { state.customColors = true; state[colorKey] = picker.value; updateLivePreview(); };
       wrap.appendChild(picker);
 
@@ -740,7 +740,7 @@ export function createSlideTheme(ctx) {
         slider.style.cssText = "flex:1;cursor:pointer;";
         const badge = document.createElement("span");
         badge.textContent = `${slider.value}px`;
-        badge.style.cssText = "font-family:monospace;color:var(--accent, #0969da);min-width:42px;text-align:right;";
+        badge.style.cssText = "font-family:monospace;color:var(--accent, #0969da);min-width:calc(42px * var(--ui-scale, 1));text-align:right;";
         slider.oninput = () => {
           state.customColors = true;
           state[sizeKey] = slider.value;
@@ -784,12 +784,12 @@ export function createSlideTheme(ctx) {
 
         // Corner Logo + Upload
         const logoWrap = document.createElement("div");
-        logoWrap.style.cssText = "display:flex;gap:6px;align-items:center;";
+        logoWrap.style.cssText = "display:flex;gap:calc(6px * var(--ui-scale, 1));align-items:center;";
         const logoInp = makeTextInput("logo", "e.g., assets/logo.png");
         const logoUpBtn = document.createElement("button");
         logoUpBtn.type = "button";
         logoUpBtn.textContent = "Upload...";
-        logoUpBtn.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:4px;padding:5px 9px;cursor:pointer;white-space:nowrap;";
+        logoUpBtn.style.cssText = "background:var(--surface, #f6f8fa);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(4px * var(--ui-scale, 1));padding:calc(5px * var(--ui-scale, 1)) calc(9px * var(--ui-scale, 1));cursor:pointer;white-space:nowrap;";
         const logoFile = document.createElement("input");
         logoFile.type = "file";
         logoFile.accept = "image/*";
@@ -842,7 +842,7 @@ export function createSlideTheme(ctx) {
       } else if (activeTab === "typography") {
         const makeSliderOnly = (key, minV, maxV, stepV, unit) => {
           const wrap = document.createElement("div");
-          wrap.style.cssText = "display:flex;align-items:center;gap:10px;";
+          wrap.style.cssText = "display:flex;align-items:center;gap:calc(10px * var(--ui-scale, 1));";
           const s = document.createElement("input");
           s.type = "range";
           s.min = String(minV);
@@ -852,7 +852,7 @@ export function createSlideTheme(ctx) {
           s.style.cssText = "flex:1;cursor:pointer;";
           const b = document.createElement("span");
           b.textContent = `${s.value}${unit}`;
-          b.style.cssText = "font-family:monospace;color:var(--accent, #0969da);min-width:46px;text-align:right;";
+          b.style.cssText = "font-family:monospace;color:var(--accent, #0969da);min-width:calc(46px * var(--ui-scale, 1));text-align:right;";
           s.oninput = () => { state[key] = s.value; b.textContent = `${s.value}${unit}`; updateLivePreview(); };
           wrap.append(s, b);
           return wrap;
@@ -877,7 +877,7 @@ export function createSlideTheme(ctx) {
         const cssArea = document.createElement("textarea");
         cssArea.value = state.customCss || "";
         cssArea.placeholder = ".reveal .slides section ul li { margin-bottom: 12px; }";
-        cssArea.style.cssText = "flex:1;min-height:360px;background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:10px;font-family:monospace;font-size:12px;line-height:1.5;resize:none;";
+        cssArea.style.cssText = "flex:1;min-height:calc(360px * var(--ui-scale, 1));background:var(--bg, #ffffff);color:var(--text, #1f2328);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(10px * var(--ui-scale, 1));font-family:monospace;font-size:calc(12px * var(--ui-scale, 1));line-height:1.5;resize:none;";
         cssArea.oninput = () => { state.customCss = cssArea.value; updateGalleryHighlight(); };
         leftPane.appendChild(cssArea);
       }
@@ -920,7 +920,7 @@ export function createSlideTheme(ctx) {
     };
 
     const metaNote = document.createElement("div");
-    metaNote.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:6px;padding:10px;color:var(--muted, #59636e);line-height:1.45;font-size:11px;";
+    metaNote.style.cssText = "background:var(--bg, #ffffff);border:1px solid var(--border, #d0d7de);border-radius:calc(6px * var(--ui-scale, 1));padding:calc(10px * var(--ui-scale, 1));color:var(--muted, #59636e);line-height:1.45;font-size:calc(11px * var(--ui-scale, 1));";
     metaNote.textContent = "Presentation Title, Subtitle, Author, Institute, and Date are managed via the Metadata button in the top bar.";
 
     rightPane.append("Live Preview", previewFrame, sectionPreviewFrame, metaNote);

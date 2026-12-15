@@ -299,7 +299,7 @@ export function appTemplatePicker({ templates = [] } = {}) {
       title: "New from Template",
       message: "Choose a starter template for your new Quarto document."
     });
-    card.style.maxWidth = "540px";
+    card.style.maxWidth = "calc(540px * var(--ui-scale, 1))";
     card.style.width = "92vw";
 
     const search = document.createElement("input");
@@ -491,7 +491,7 @@ export function appFigureInsertDialog({
         ? "Insert a code chunk that renders as a numbered figure or table. The caption (#| fig-cap) and label enable @fig-… cross-references."
         : "Insert a numbered Quarto figure. The caption becomes the figure caption and the label enables @fig-… cross-references."
     });
-    card.style.maxWidth = "480px";
+    card.style.maxWidth = "calc(480px * var(--ui-scale, 1))";
     card.style.width = "92vw";
 
     let result = null;
@@ -628,7 +628,7 @@ export function appCitationPicker({ entries = [], citedKeys = [], zoteroProbe = 
       title: "Insert Citation",
       message: "Choose a reference from your bibliography file (the same list @ autocomplete offers)."
     });
-    card.style.maxWidth = "560px";
+    card.style.maxWidth = "calc(560px * var(--ui-scale, 1))";
     card.style.width = "94vw";
 
     const cited = new Set(Array.isArray(citedKeys) ? citedKeys : []);
@@ -858,7 +858,7 @@ export function appCrossRefPicker({ xrefs = [] } = {}) {
       title: "Insert Cross-Reference",
       message: "Choose a labelled figure, table, section or equation in this document."
     });
-    card.style.maxWidth = "560px";
+    card.style.maxWidth = "calc(560px * var(--ui-scale, 1))";
     card.style.width = "94vw";
 
     let selected = null;

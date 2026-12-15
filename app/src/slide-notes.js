@@ -56,9 +56,9 @@ export function createSlideNotes(ctx) {
       background: "var(--surface, #ffffff)",
       color: "var(--text, #1f2328)",
       border: "1px solid var(--border, #d0d7de)",
-      borderRadius: "8px",
-      width: "min(560px, 92vw)",
-      padding: "16px 18px",
+      borderRadius: "calc(8px * var(--ui-scale, 1))",
+      width: "min(calc(560px * var(--ui-scale, 1)), 92vw)",
+      padding: "calc(16px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1))",
       boxShadow: "0 12px 32px rgba(0, 0, 0, 0.2)",
       fontFamily: "system-ui, -apple-system, sans-serif"
     });
@@ -68,11 +68,11 @@ export function createSlideNotes(ctx) {
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      marginBottom: "8px"
+      marginBottom: "calc(8px * var(--ui-scale, 1))"
     });
 
     const titleEl = document.createElement("strong");
-    titleEl.style.fontSize = "15px";
+    titleEl.style.fontSize = "calc(15px * var(--ui-scale, 1))";
     titleEl.textContent = `Speaker Notes — ${slideTitle}`;
 
     const closeBtn = document.createElement("button");
@@ -82,7 +82,7 @@ export function createSlideNotes(ctx) {
     Object.assign(closeBtn.style, {
       border: "none",
       background: "transparent",
-      fontSize: "18px",
+      fontSize: "calc(18px * var(--ui-scale, 1))",
       cursor: "pointer",
       color: "inherit"
     });
@@ -91,8 +91,8 @@ export function createSlideNotes(ctx) {
 
     const hint = document.createElement("p");
     Object.assign(hint.style, {
-      margin: "0 0 10px 0",
-      fontSize: "12px",
+      margin: "0 0 calc(10px * var(--ui-scale, 1)) 0",
+      fontSize: "calc(12px * var(--ui-scale, 1))",
       color: "var(--muted, #57606a)"
     });
     hint.textContent = "Saved as a Quarto ::: {.notes} block. Press S in Reveal.js presentation view to open Speaker View.";
@@ -102,15 +102,15 @@ export function createSlideNotes(ctx) {
     textarea.placeholder = "Enter speaker notes for this slide (supports Markdown)...";
     Object.assign(textarea.style, {
       width: "100%",
-      minHeight: "180px",
+      minHeight: "calc(180px * var(--ui-scale, 1))",
       boxSizing: "border-box",
-      padding: "10px",
-      borderRadius: "6px",
+      padding: "calc(10px * var(--ui-scale, 1))",
+      borderRadius: "calc(6px * var(--ui-scale, 1))",
       border: "1px solid var(--border, #d0d7de)",
       background: "var(--bg, #ffffff)",
       color: "inherit",
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: "13px",
+      fontSize: "calc(13px * var(--ui-scale, 1))",
       lineHeight: "1.45",
       resize: "vertical"
     });
@@ -120,8 +120,8 @@ export function createSlideNotes(ctx) {
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      marginTop: "12px",
-      gap: "8px"
+      marginTop: "calc(12px * var(--ui-scale, 1))",
+      gap: "calc(8px * var(--ui-scale, 1))"
     });
 
     const clearBtn = document.createElement("button");
@@ -132,7 +132,7 @@ export function createSlideNotes(ctx) {
 
     const rightActions = document.createElement("div");
     rightActions.style.display = "flex";
-    rightActions.style.gap = "8px";
+    rightActions.style.gap = "calc(8px * var(--ui-scale, 1))";
 
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";

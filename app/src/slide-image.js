@@ -7,6 +7,14 @@ export function createSlideImageController(ctx) {
   let activeImgIdx = -1;
   let gizmoEl = null;
 
+  // The gizmo lives in the preview iframe document, where the parent's
+  // --ui-scale custom property does not inherit. Mirror it onto the iframe
+  // root so the gizmo's calc(... * var(--ui-scale, 1)) sizes resolve.
+  const syncUiScaleVar = (doc) => {
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1;
+    doc.documentElement.style.setProperty("--ui-scale", String(scale));
+  };
+
   const replaceNthImageInSlide = (slideSource, targetIdx, replacerFn) => {
     const lines = slideSource.split("\n");
     let inFence = false;
@@ -129,6 +137,7 @@ export function createSlideImageController(ctx) {
     }
 
     if (gizmoEl) gizmoEl.remove();
+    syncUiScaleVar(doc);
     gizmoEl = doc.createElement("div");
     gizmoEl.id = "qps-native-img-gizmo";
     Object.assign(gizmoEl.style, {
@@ -144,18 +153,18 @@ export function createSlideImageController(ctx) {
     const badge = doc.createElement("div");
     Object.assign(badge.style, {
       position: "absolute",
-      top: "-24px",
+      top: "calc(-24px * var(--ui-scale, 1))",
       left: "0",
       background: "var(--accent, #0969da)",
       color: "var(--on-accent, #ffffff)",
-      fontSize: "11px",
+      fontSize: "calc(11px * var(--ui-scale, 1))",
       fontFamily: "system-ui, sans-serif",
-      padding: "2px 6px",
-      borderRadius: "4px",
+      padding: "calc(2px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1))",
+      borderRadius: "calc(4px * var(--ui-scale, 1))",
       whiteSpace: "nowrap",
       display: "flex",
       alignItems: "center",
-      gap: "8px"
+      gap: "calc(8px * var(--ui-scale, 1))"
     });
     const badgeText = doc.createElement("span");
     badgeText.textContent = "Drag to move · Corner to resize";
@@ -166,9 +175,9 @@ export function createSlideImageController(ctx) {
       background: "var(--danger, #b42318)",
       color: "#fff",
       border: "none",
-      borderRadius: "4px",
-      padding: "1px 7px",
-      fontSize: "11px",
+      borderRadius: "calc(4px * var(--ui-scale, 1))",
+      padding: "calc(1px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1))",
+      fontSize: "calc(11px * var(--ui-scale, 1))",
       fontWeight: "600",
       cursor: "pointer",
       fontFamily: "system-ui, sans-serif"
@@ -190,10 +199,10 @@ export function createSlideImageController(ctx) {
     const handle = doc.createElement("div");
     Object.assign(handle.style, {
       position: "absolute",
-      right: "-6px",
-      bottom: "-6px",
-      width: "12px",
-      height: "12px",
+      right: "calc(-6px * var(--ui-scale, 1))",
+      bottom: "calc(-6px * var(--ui-scale, 1))",
+      width: "calc(12px * var(--ui-scale, 1))",
+      height: "calc(12px * var(--ui-scale, 1))",
       background: "var(--accent, #0969da)",
       border: "2px solid #ffffff",
       borderRadius: "2px",

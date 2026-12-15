@@ -10,6 +10,15 @@ return fallback ? `${quoted}, ${fallback}` : quoted;
 
 const STORAGE_KEY = "paper-studio-appearance";
 
+// UI Scale range (see the scaling contract in app/style.css). Wider values
+// are supported, but >130% can crowd the menubar/sidebars on narrow windows.
+const UI_SCALE_MIN = 0.7;
+const UI_SCALE_MAX = 1.5;
+
+function clampUiScale(value) {
+  return Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, Math.round((Number(value) || 1) * 100) / 100));
+}
+
 const DEFAULTS = {
   fontFamily: 'Georgia, "Times New Roman", serif',
   customFont: "",
@@ -221,8 +230,7 @@ export function applyAppearance(prefs) {
 
   root.setProperty("--editor-font", family);
   root.setProperty("--editor-size", `${prefs.fontSize}px`);
-  const clampedUiScale = Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
-  root.setProperty("--ui-scale", String(clampedUiScale));
+  root.setProperty("--ui-scale", String(clampUiScale(prefs.uiScale)));
   root.setProperty("--editor-line-height", String(prefs.lineHeight));
   root.setProperty("--editor-width", `${prefs.maxWidth}px`);
   root.setProperty("--editor-bg", tokens.bgColor);
@@ -296,7 +304,7 @@ export function createAppearanceModal() {
 
         <label>
           UI Scale: <span id="val-uiScale"></span>%
-          <input type="range" name="uiScale" min="0.85" max="1.30" step="0.05" />
+          <input type="range" name="uiScale" min="${UI_SCALE_MIN}" max="${UI_SCALE_MAX}" step="0.05" />
         </label>
 
         <label>
@@ -373,7 +381,7 @@ export function createAppearanceModal() {
   function syncForm() {
     form.elements["fontFamily"].value = prefs.fontFamily;
     form.elements["customFont"].value = prefs.customFont;
-    const scale = Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
+    const scale = clampUiScale(prefs.uiScale);
     form.elements["fontSize"].value = prefs.fontSize;
     form.elements["uiScale"].value = scale;
     form.elements["lineHeight"].value = prefs.lineHeight;
@@ -473,11 +481,11 @@ export function createAppearanceModal() {
       return setFontSize(DEFAULTS.fontSize);
     },
     getUiScale() {
-      return Math.max(0.85, Math.min(1.3, Math.round((Number(prefs.uiScale) || 1) * 100) / 100));
+      return clampUiScale(prefs.uiScale);
     },
     stepUiScale(delta) {
       const current = Number(prefs.uiScale) || DEFAULTS.uiScale;
-      const next = Math.max(0.85, Math.min(1.3, Math.round((current + delta) * 100) / 100));
+      const next = clampUiScale(current + delta);
       prefs = { ...prefs, uiScale: next };
       applyAppearance(prefs);
       saveAppearance(prefs);

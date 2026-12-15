@@ -502,7 +502,7 @@ class CodeChunkWidget extends WidgetType {
       editDiagBtn.className = "cm-rich-chunk-diagram-btn";
       editDiagBtn.textContent = "Visual Designer";
       editDiagBtn.title = "Open in Visual Mermaid Diagram Designer";
-      editDiagBtn.style.cssText = "margin-left:auto;padding:2px 8px;font-size:11px;border-radius:4px;border:1px solid var(--accent,#0969da);background:var(--accent,#0969da);color:var(--on-accent,#fff);cursor:pointer;";
+      editDiagBtn.style.cssText = "margin-left:auto;padding:calc(2px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));font-size:calc(11px * var(--ui-scale, 1));border-radius:calc(4px * var(--ui-scale, 1));border:1px solid var(--accent,#0969da);background:var(--accent,#0969da);color:var(--on-accent,#fff);cursor:pointer;";
       editDiagBtn.addEventListener("mousedown", (e) => {
         e.preventDefault();
         e.stopPropagation();

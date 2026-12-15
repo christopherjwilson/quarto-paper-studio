@@ -86,7 +86,7 @@ function insertBlock(view, snippet) {
 }
 
 const svg = (inner) =>
-  `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  `<svg class="ui-icon-15" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 
 const ICON = {
   code: svg('<polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline>'),
@@ -126,7 +126,7 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onIn
         <button type="button" data-action="ol" title="Numbered List">${ICON.ol}</button>
         <button type="button" class="slide-only-tool" data-action="indent" title="Indent List Item">${ICON.indent}</button>
         <button type="button" data-action="outdent" title="Outdent List Item">${ICON.outdent}</button>
-        <button type="button" data-action="quote" title="Blockquote"><span style="font-size:16px;line-height:1">&ldquo;</span></button>
+        <button type="button" data-action="quote" title="Blockquote"><span style="font-size:calc(16px * var(--ui-scale, 1));line-height:1">&ldquo;</span></button>
         <button type="button" class="slide-only-tool" data-action="fragment" title="Toggle Slide Fragment Animation">Fragment</button>
         <span class="toolbar-sep paper-only-tool"></span>
       </span>
