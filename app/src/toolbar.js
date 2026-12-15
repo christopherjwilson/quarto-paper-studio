@@ -115,6 +115,16 @@ const ICON = {
   trash: svg('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
+// Slide-mode font-colour palette (toolbar.js header: slide dock). Swatch
+// picks dispatch onSlideFormat("fontColor", hex); the reset button sends
+// null to strip the colour back to the theme colour.
+const FONT_COLOR_SWATCHES = [
+  "#000000", "#ffffff", "#6b7280", "#334155",
+  "#b91c1c", "#ea580c", "#d97706", "#ca8a04",
+  "#15803d", "#0f766e", "#0284c7", "#2563eb",
+  "#4f46e5", "#7c3aed", "#be185d", "#92400e"
+];
+
 export function mountFormattingToolbar({ container, getView, previewFrame, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onInsertTable, onSlideFormat, onSlideInsert, onSlideAction }) {
   if (!container) return;
   container.classList.add("floating-toolbar");
@@ -129,6 +139,14 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
         <button type="button" data-action="italic" title="Italic (Ctrl+I)"><i>I</i></button>
         <button type="button" data-action="code" title="Inline Code">${ICON.code}</button>
         <button type="button" data-action="link" title="Link">${ICON.link}</button>
+        <span class="font-color-wrap slide-only-tool">
+          <button type="button" id="float-font-color-toggle" class="font-color-toggle" title="Font colour" aria-haspopup="true"><span class="font-color-letter">A</span></button>
+          <div class="float-color-menu hidden" id="float-color-menu" role="menu" aria-label="Font colour">
+            <div class="font-color-swatches">${FONT_COLOR_SWATCHES.map((c) => `<button type="button" class="font-color-swatch" data-color="${c}" style="background:${c}" title="${c}" aria-label="Colour ${c}"></button>`).join("")}</div>
+            <div class="font-color-custom-row"><label for="float-font-color-custom">Custom</label><input type="color" id="float-font-color-custom" value="#b91c1c" /><span id="float-font-color-hex">#b91c1c</span></div>
+            <button type="button" class="font-color-reset" data-color="" title="Remove the colour and use the theme colour">Theme colour (reset)</button>
+          </div>
+        </span>
         <span class="toolbar-sep"></span>
         <button type="button" data-action="ul" title="Bullet List">${ICON.ul}</button>
         <button type="button" data-action="ol" title="Numbered List">${ICON.ol}</button>
@@ -187,11 +205,69 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
   const insertToggle = container.querySelector("#float-insert-toggle");
   const slideMenuToggle = container.querySelector("#float-slide-menu-toggle");
   const slideMenu = container.querySelector("#float-slide-menu");
+  const colorMenu = container.querySelector("#float-color-menu");
+  const colorCustomInput = container.querySelector("#float-font-color-custom");
+  const colorHexLabel = container.querySelector("#float-font-color-hex");
+  const colorLetterEl = container.querySelector(".font-color-letter");
+
+  // The colour picker lives in the parent document, so opening the custom
+  // colour input can blur the slide iframe and drop its selection. Save the
+  // iframe range when the palette opens (and again on the input click) and
+  // restore it before applying, so the colour lands where the user aimed.
+  let savedColorRange = null;
+  let savedColorDoc = null;
+  const captureSlideSelection = () => {
+    try {
+      const doc = previewFrame?.contentDocument;
+      const sel = doc?.getSelection?.();
+      if (doc && sel && sel.rangeCount > 0) {
+        savedColorRange = sel.getRangeAt(0).cloneRange();
+        savedColorDoc = doc;
+      }
+    } catch {}
+  };
+  const restoreSlideSelection = () => {
+    try {
+      if (!savedColorDoc || !savedColorRange) return;
+      const sel = savedColorDoc.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(savedColorRange.cloneRange());
+    } catch {}
+  };
+  const rememberFontColor = (hex) => {
+    const v = hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : null;
+    if (colorLetterEl) colorLetterEl.style.borderBottomColor = v || "";
+    if (colorCustomInput && v) colorCustomInput.value = v;
+    if (colorHexLabel) colorHexLabel.textContent = v || "#b91c1c";
+    try {
+      if (v) localStorage.setItem("qps.fontColor", v);
+    } catch {}
+  };
+  try {
+    const lastColor = localStorage.getItem("qps.fontColor");
+    if (lastColor && /^#[0-9a-f]{6}$/i.test(lastColor)) rememberFontColor(lastColor);
+  } catch {}
+
+  colorCustomInput?.addEventListener("click", () => captureSlideSelection());
+  colorCustomInput?.addEventListener("input", () => {
+    if (colorHexLabel) colorHexLabel.textContent = colorCustomInput.value;
+    if (colorLetterEl) colorLetterEl.style.borderBottomColor = colorCustomInput.value;
+  });
+  colorCustomInput?.addEventListener("change", async () => {
+    const hex = colorCustomInput.value;
+    restoreSlideSelection();
+    colorMenu?.classList.add("hidden");
+    rememberFontColor(hex);
+    if (document.body.classList.contains("mode-slides") && onSlideFormat) {
+      await onSlideFormat("fontColor", hex);
+    }
+  });
 
   function closeFloatMenus() {
     insertMenu?.classList.add("hidden");
     slideInsertMenu?.classList.add("hidden");
     slideMenu?.classList.add("hidden");
+    colorMenu?.classList.add("hidden");
   }
 
   // Visibility latch (see file header): set by focus/pointer on the editing
@@ -215,6 +291,7 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
     const other = target === slideInsertMenu ? insertMenu : slideInsertMenu;
     other?.classList.add("hidden");
     slideMenu?.classList.add("hidden");
+    colorMenu?.classList.add("hidden");
     target?.classList.toggle("hidden");
   });
 
@@ -222,6 +299,7 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
     e.stopPropagation();
     insertMenu?.classList.add("hidden");
     slideInsertMenu?.classList.add("hidden");
+    colorMenu?.classList.add("hidden");
     slideMenu?.classList.toggle("hidden");
   });
 
@@ -237,6 +315,27 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
   container.addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
     if (!btn || btn.id === "float-insert-toggle" || btn.id === "float-slide-menu-toggle") return;
+    if (btn.id === "float-font-color-toggle") {
+      // Save the slide selection now: swatch clicks preserve it via the
+      // mousedown preventDefault above, but the custom colour input can
+      // blur it away before its "change" fires.
+      captureSlideSelection();
+      insertMenu?.classList.add("hidden");
+      slideInsertMenu?.classList.add("hidden");
+      slideMenu?.classList.add("hidden");
+      colorMenu?.classList.toggle("hidden");
+      return;
+    }
+    if (btn.closest(".float-color-menu")) {
+      restoreSlideSelection();
+      colorMenu?.classList.add("hidden");
+      if (document.body.classList.contains("mode-slides") && onSlideFormat) {
+        const hex = btn.dataset.color || null;
+        rememberFontColor(hex);
+        await onSlideFormat("fontColor", hex);
+      }
+      return;
+    }
     if (!btn.closest(".float-bar-main") && btn.closest(".float-insert-menu")) {
       closeFloatMenus();
     }
@@ -460,6 +559,7 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
       // toggle/outside-click handling (sync fires on selection changes).
       insertMenu?.classList.add("hidden");
       slideInsertMenu?.classList.add("hidden");
+      colorMenu?.classList.add("hidden");
       container.classList.add(getDockPosition() === "top" ? "is-docked-top" : "is-docked");
       return;
     }

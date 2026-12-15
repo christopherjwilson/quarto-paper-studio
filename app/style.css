@@ -4981,6 +4981,93 @@ body.mode-slides #btn-outline-toggle {
   background: var(--danger-hover, #a40e26);
 }
 
+/* Font-colour picker inside the floating bar (slide mode only — the
+   wrapper carries .slide-only-tool, hiding it in paper mode) */
+.font-color-wrap {
+  position: relative;
+}
+
+.font-color-letter {
+  font-weight: 700;
+  line-height: 1.1;
+  padding-bottom: calc(1px * var(--ui-scale, 1));
+  border-bottom: calc(3px * var(--ui-scale, 1)) solid var(--qps-font-color, #b91c1c);
+}
+
+.float-color-menu {
+  position: absolute;
+  top: calc(100% + calc(6px * var(--ui-scale, 1)));
+  left: 0;
+  z-index: 1201;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ui-scale, 1));
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(8px * var(--ui-scale, 1));
+  box-shadow: 0 10px 30px rgba(31, 35, 40, 0.16);
+  padding: calc(10px * var(--ui-scale, 1));
+}
+
+.float-color-menu.hidden {
+  display: none;
+}
+
+.font-color-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, calc(22px * var(--ui-scale, 1)));
+  gap: calc(4px * var(--ui-scale, 1));
+}
+
+#floating-toolbar .font-color-swatch {
+  min-width: 0;
+  width: calc(22px * var(--ui-scale, 1));
+  height: calc(22px * var(--ui-scale, 1));
+  padding: 0;
+  border: 1px solid rgba(31, 35, 40, 0.25);
+  border-radius: calc(4px * var(--ui-scale, 1));
+}
+
+#floating-toolbar .font-color-swatch:hover {
+  outline: 2px solid var(--accent, #0969da);
+  outline-offset: 1px;
+}
+
+.font-color-custom-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-scale, 1));
+  color: var(--muted, #59636e);
+  white-space: nowrap;
+}
+
+.font-color-custom-row input[type="color"] {
+  width: calc(34px * var(--ui-scale, 1));
+  height: calc(24px * var(--ui-scale, 1));
+  padding: 0;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(4px * var(--ui-scale, 1));
+  background: none;
+  cursor: pointer;
+}
+
+.font-color-custom-row span {
+  font-family: monospace;
+}
+
+#floating-toolbar .float-color-menu button:not(.font-color-swatch) {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+
+/* Bottom-docked bar: colour palette opens upward, like the insert menus */
+#floating-toolbar.is-docked .float-color-menu {
+  top: auto;
+  bottom: calc(100% + calc(6px * var(--ui-scale, 1)));
+}
+
 /* Slide ▾ dropdown inside the floating bar */
 .float-slide-dropdown {
   top: calc(100% + calc(6px * var(--ui-scale, 1)));

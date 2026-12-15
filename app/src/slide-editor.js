@@ -71,6 +71,142 @@ export function createSlideEditorController({
     return { frontmatter, slides };
   };
 
+  // --- Font colour helpers -------------------------------------------------
+  // Colours are stored as Pandoc spans in the .qmd, e.g.
+  // `[text]{style="color: #b91c1c"}` (and `## [Title]{style="color: …"}` for
+  // a coloured slide title), which Quarto/Reveal renders to an inline
+  // `style="color: …"` span. The helpers below convert between that syntax
+  // and the DOM the editor works in, so colours round-trip through saves.
+  const NAMED_COLORS = {
+    black: "#000000", silver: "#c0c0c0", gray: "#808080", grey: "#808080",
+    white: "#ffffff", maroon: "#800000", red: "#ff0000", purple: "#800080",
+    fuchsia: "#ff00ff", magenta: "#ff00ff", green: "#008000", lime: "#00ff00",
+    olive: "#808000", yellow: "#ffff00", navy: "#000080", blue: "#0000ff",
+    teal: "#008080", aqua: "#00ffff", cyan: "#00ffff", orange: "#ffa500",
+    pink: "#ffc0cb", brown: "#a52a2a"
+  };
+
+  const cssColorToHex = (value) => {
+    const v = String(value || "").trim().toLowerCase();
+    if (!v) return "";
+    if (NAMED_COLORS[v]) return NAMED_COLORS[v];
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
+    if (/^#[0-9a-f]{3}$/.test(v)) return `#${[...v.slice(1)].map((c) => c + c).join("")}`;
+    const m = v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) {
+      return `#${[m[1], m[2], m[3]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`;
+    }
+    return "";
+  };
+
+  // Only an element's own colour counts (a `color` attribute, or an inline
+  // `color:` style) — never a computed/inherited colour, or every <b> inside
+  // a coloured span would look coloured itself.
+  const elementColorHex = (node) => {
+    if (!node || node.nodeType !== 1) return "";
+    const fontAttr = typeof node.getAttribute === "function" ? node.getAttribute("color") : null;
+    if (fontAttr) {
+      const hex = cssColorToHex(fontAttr);
+      if (hex) return hex;
+    }
+    const styleAttr = typeof node.getAttribute === "function" ? node.getAttribute("style") || "" : "";
+    const m = styleAttr.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+    if (m) {
+      const hex = cssColorToHex(m[1]);
+      if (hex) return hex;
+    }
+    if (node.style?.color) return cssColorToHex(node.style.color);
+    return "";
+  };
+
+  // Unwrap every coloured span/font under `root` (keeping its children), so
+  // applying a new colour — or clearing one — never leaves a stale inner
+  // colour winning over the new outer one when rendered.
+  const unwrapColouredSpans = (root) => {
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    Array.from(root.querySelectorAll("span, font")).forEach((el) => {
+      if (!elementColorHex(el) || !el.parentNode) return;
+      while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+      el.parentNode.removeChild(el);
+    });
+  };
+
+  // After extractContents(), the collapsed insertion point can still sit
+  // inside a coloured span in the live DOM (the parts outside the selection
+  // stay behind) — inserting there would nest the new colour inside the old
+  // one, and a reset would re-insert the text into the very span being
+  // cleared. Hoist the point out of every coloured inline ancestor by
+  // splitting those ancestors at the point (outside text keeps its colour
+  // in the before/after pieces), stopping at the editable element so e.g.
+  // <strong> wrapping is preserved. Returns a collapsed Range at the point.
+  const hoistRangeOutOfColoured = (range, stopAt) => {
+    const doc = range.startContainer.ownerDocument;
+    let parentNode;
+    let beforeNode;
+    const c = range.startContainer;
+    const o = range.startOffset;
+    if (c.nodeType === 3) {
+      parentNode = c.parentElement;
+      if (o > 0 && o < c.length) beforeNode = c.splitText(o);
+      else beforeNode = o === 0 ? c : c.nextSibling;
+    } else {
+      parentNode = c;
+      beforeNode = c.childNodes[o] || null;
+    }
+    if (!parentNode) return range;
+    // Invariant: childOnPath is cur's child that contains the point (or the
+    // first node at/after it), or null when the point is after cur's children.
+    let childOnPath = beforeNode;
+    let cur = parentNode;
+    while (cur && cur !== stopAt) {
+      const tag = cur.tagName?.toLowerCase();
+      const isColoured = (tag === "span" || tag === "font") && elementColorHex(cur);
+      if (!isColoured) {
+        childOnPath = cur;
+        cur = cur.parentElement;
+        continue;
+      }
+      const clone = cur.cloneNode(false);
+      let n = childOnPath;
+      while (n) {
+        const nxt = n.nextSibling;
+        clone.appendChild(n);
+        n = nxt;
+      }
+      const parent = cur.parentNode;
+      if (!parent) break;
+      parent.insertBefore(clone, cur.nextSibling);
+      let nextBefore = clone;
+      if (!clone.firstChild) {
+        const after = clone.nextSibling;
+        clone.remove();
+        nextBefore = after;
+      }
+      if (!cur.firstChild) cur.remove();
+      parentNode = parent;
+      beforeNode = nextBefore;
+      childOnPath = beforeNode;
+      cur = parent;
+    }
+    const out = doc.createRange();
+    if (beforeNode && beforeNode.parentNode === parentNode) {
+      out.setStart(parentNode, Array.from(parentNode.childNodes).indexOf(beforeNode));
+    } else {
+      out.setStart(parentNode, parentNode.childNodes.length);
+    }
+    out.collapse(true);
+    return out;
+  };
+
+  // Plain text of a Markdown heading title: unwraps colour spans (and any
+  // other `[text]{attrs}` spans) and strips emphasis/code markers, so
+  // rendered-heading comparisons still match coloured titles.
+  const plainHeadingText = (text) =>
+    String(text || "")
+      .replace(/\[([^\]]*)\]\{[^}]*\}/g, "$1")
+      .replace(/[*_`]/g, "")
+      .trim();
+
   const getIframeDoc = () => {
     try { return previewFrame?.contentDocument || null; } catch { return null; }
   };
@@ -95,7 +231,7 @@ export function createSlideEditorController({
     if (domHeading) {
       const idx = slides.findIndex((s) => {
         const m = s.match(/^#{1,2}\s+(.+?)(?:\s*\{[^}]*\})?\s*$/m);
-        return m && m[1].replace(/[*_`]/g, "").trim().toLowerCase() === domHeading;
+        return m && plainHeadingText(m[1]).toLowerCase() === domHeading;
       });
       if (idx >= 0) return idx;
     }
@@ -218,13 +354,20 @@ export function createSlideEditorController({
     if (node.nodeType !== Node.ELEMENT_NODE) return "";
     const tag = node.tagName.toLowerCase();
     if (tag === "ul" || tag === "ol") return "";
-    const inner = Array.from(node.childNodes).map(inlineHtmlToMd).join("");
-    if (tag === "strong" || tag === "b") return inner.trim() ? `**${inner}**` : "";
-    if (tag === "em" || tag === "i") return inner.trim() ? `*${inner}*` : "";
-    if (tag === "code") return inner.trim() ? `\`${inner}\`` : "";
-    if (tag === "a") return inner.trim() ? `[${inner}](${node.getAttribute("href") || ""})` : "";
     if (tag === "br") return "\n";
-    return inner;
+    const inner = Array.from(node.childNodes).map(inlineHtmlToMd).join("");
+    let md = inner;
+    if (tag === "strong" || tag === "b") md = inner.trim() ? `**${inner}**` : "";
+    else if (tag === "em" || tag === "i") md = inner.trim() ? `*${inner}*` : "";
+    else if (tag === "code") md = inner.trim() ? `\`${inner}\`` : "";
+    else if (tag === "a") md = inner.trim() ? `[${inner}](${node.getAttribute("href") || ""})` : "";
+    // Font colour: a span/font (or any inline element) carrying its own
+    // colour becomes a Pandoc span wrapping the already-converted Markdown,
+    // so `[**bold**]{style="color: #…"}` round-trips bold + colour.
+    if (!md.trim()) return md;
+    const hex = elementColorHex(node);
+    if (hex) return `[${md}]{style="color: ${hex}"}`;
+    return md;
   };
 
   const listToMarkdown = (listEl, depth = 0) => {
@@ -501,7 +644,7 @@ export function createSlideEditorController({
       return;
     }
     const titleMatch = slides[contentIdx].match(/^#{1,2}\s+(.+?)(?:\s*\{[^}]*\})?\s*$/m);
-    const label = titleMatch ? titleMatch[1].trim() : `Slide ${domIdx + 1}`;
+    const label = titleMatch ? plainHeadingText(titleMatch[1]) : `Slide ${domIdx + 1}`;
     const ok = await appConfirm({
       title: "Delete Slide",
       message: `Remove "${label}" and all of its contents?`,
@@ -675,9 +818,110 @@ export function createSlideEditorController({
     await saveQmd(`${frontmatter}\n${slides.join("\n\n")}\n`);
   };
 
-  const applyFormatCommand = async (cmd) => {
+  // Apply (or, with a null/empty value, remove) a font colour:
+  // - a text selection colours just that fragment;
+  // - a collapsed cursor inside a content-slide title colours (or clears)
+  //   the whole title, so titles don't need selecting first;
+  // - a collapsed cursor anywhere else asks the user to select text.
+  // The DOM change is committed through the editable's normal blur sync
+  // (wireEditableSync), whose inlineHtmlToMd writes the Pandoc span syntax.
+  // `editableOf` matches the elements bindIframeSlideEditors made editable.
+  const applyFontColor = async (value) => {
+    const doc = getIframeDoc();
+    if (!doc) return;
+    const hex = value ? String(value).trim().toLowerCase() : "";
+    if (value && !/^#[0-9a-f]{6}$/.test(hex)) return;
+    const sel = doc.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+
+    const editableOf = (n) => {
+      const el = n?.nodeType === 1 ? n : n?.parentElement;
+      return el?.closest?.('[contenteditable="true"]') || null;
+    };
+
+    // The YAML title slide's fields are document metadata, not slide
+    // headings — their colour comes from Deck Theme, not a span (their
+    // commit path writes plain text back to the frontmatter).
+    const alertTitleSlide = () => appAlert({
+      title: "Title Slide Text",
+      message: "Title-slide fields come from the document metadata and can't carry a per-slide colour. Use Slide ▸ Theme ▸ Title Slide Title for the title-slide colour."
+    });
+
+    let range = sel.getRangeAt(0).cloneRange();
+    let editable = null;
+    if (range.collapsed) {
+      const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      const headingEl = anchorEl?.closest?.("h1, h2");
+      if (headingEl?.closest?.("#title-slide")) {
+        await alertTitleSlide();
+        return;
+      }
+      if (!headingEl) {
+        await appAlert({
+          title: "Select Text First",
+          message: hex
+            ? "Highlight the text you want to colour. Tip: place the cursor in a slide title (no selection needed) to colour the whole title."
+            : "Highlight the coloured text you want to reset, or place the cursor in a coloured slide title to reset the whole title."
+        });
+        return;
+      }
+      editable = headingEl;
+      range = doc.createRange();
+      range.selectNodeContents(headingEl);
+      if (!headingEl.textContent.trim()) return;
+    } else {
+      const startEd = editableOf(range.startContainer);
+      const endEd = editableOf(range.endContainer);
+      if (!startEd || startEd !== endEd) {
+        await appAlert({ title: "Select Within One Block", message: "Font colour applies to text within a single text block, list item group, or title. Narrow the selection and try again." });
+        return;
+      }
+      if (startEd.closest?.("#title-slide")) {
+        await alertTitleSlide();
+        return;
+      }
+      editable = startEd;
+    }
+
+    const fragment = range.extractContents();
+    unwrapColouredSpans(fragment);
+    const insertion = hoistRangeOutOfColoured(range, editable);
+    let wrapper = null;
+    if (hex) {
+      wrapper = doc.createElement("span");
+      wrapper.style.color = hex;
+      wrapper.appendChild(fragment);
+      insertion.insertNode(wrapper);
+    } else {
+      insertion.insertNode(fragment);
+    }
+    try { editable.normalize(); } catch {}
+
+    // Keep the applied text selected and the editor focused (the custom
+    // colour picker blurs the iframe into the parent document), then run
+    // the same synthetic-blur commit the other format commands use.
+    try {
+      editable.focus();
+      const nextSel = doc.getSelection();
+      nextSel.removeAllRanges();
+      if (wrapper) {
+        const r = doc.createRange();
+        r.selectNodeContents(wrapper);
+        nextSel.addRange(r);
+      } else {
+        nextSel.addRange(insertion);
+      }
+    } catch {}
+    editable.dispatchEvent(new Event("blur", { bubbles: true }));
+  };
+
+  const applyFormatCommand = async (cmd, value) => {
     if (cmd === "fragment") {
       await toggleFragmentOnSelection();
+      return;
+    }
+    if (cmd === "fontColor") {
+      await applyFontColor(value);
       return;
     }
     const doc = getIframeDoc();
@@ -1070,7 +1314,7 @@ export function createSlideEditorController({
       const origHeading = (sec.dataset.qpsOrigHeading || "").trim().toLowerCase();
       const extractHeading = (s) => {
         const m = String(s || "").match(/^#{1,2}\s+(.+?)(?:\s*\{[^}]*\})?\s*$/m);
-        return m ? m[1].replace(/[*_`]/g, "").trim().toLowerCase() : "";
+        return m ? plainHeadingText(m[1]).toLowerCase() : "";
       };
       if (fallbackIdx >= 0 && fallbackIdx < slides.length) {
         if (!origHeading || extractHeading(slides[fallbackIdx]) === origHeading) {
@@ -1126,11 +1370,19 @@ export function createSlideEditorController({
           });
         }
         wireEditableSync(heading, async () => {
+          // Serialize inline markup (bold, colour spans, …) rather than
+          // innerText, and preserve any trailing heading attributes
+          // ({#sec-… .class}) — a span's own {style="…"} is attached to ']'
+          // with no space, so it is never mistaken for heading attributes.
+          const newTitleMd = Array.from(heading.childNodes).map(inlineHtmlToMd).join("").trim();
           const newTitle = heading.innerText.trim();
           const { frontmatter, slides } = splitSlides(getQmd());
           const targetIdx = resolveTargetSlideIndex(sec, slideIdx, slides);
           if (targetIdx >= 0 && slides[targetIdx]) {
-            const nextSlide = slides[targetIdx].replace(/^(#{1,2})\s+.*$/m, `$1 ${newTitle}`);
+            const nextSlide = slides[targetIdx].replace(/^(#{1,2})\s+(.*?)(?:\s+(\{[^}]*\}))?\s*$/m, (_full, hashes, _oldTitle, attrs) => {
+              const attrPart = attrs ? ` ${attrs}` : "";
+              return newTitleMd ? `${hashes} ${newTitleMd}${attrPart}` : `${hashes}${attrPart}`;
+            });
             if (nextSlide !== slides[targetIdx]) {
               slides[targetIdx] = nextSlide;
               sec.dataset.qpsOrigHeading = newTitle.toLowerCase();

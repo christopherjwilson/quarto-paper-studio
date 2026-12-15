@@ -822,7 +822,7 @@ mountFormattingToolbar({
   onInsertCrossRef: insertCrossRefFromPicker,
   onOpenDiagram: () => openDiagramDesignerForEditor(),
   onInsertTable: () => openTableEditorForEditor(),
-  onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd),
+  onSlideFormat: (cmd, value) => slideEditor?.applyFormatCommand(cmd, value),
   onSlideInsert: (kind) => slideEditor?.insertSlideBlock(kind),
   onSlideAction: (action) => slideEditor?.openSlideAction(action)
 });
