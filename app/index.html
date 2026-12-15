@@ -218,7 +218,22 @@
         <div id="git-repo-status" class="git-repo-status"></div>
         <button type="button" id="btn-git-gitignore" class="qps-dialog-btn hidden" title="Create or append standard Quarto, R, and OS ignore rules to .gitignore">Update .gitignore</button>
       </div>
-      <div id="git-target-label" class="git-target-label"></div>
+      <div id="git-status-window" class="git-status-window hidden" aria-live="polite">
+        <div class="git-status-row">
+          <div id="git-target-label" class="git-target-label"></div>
+          <span id="git-overview-doc" class="git-overview-seg">
+            <span id="git-overview-doc-dot" class="git-status-dot git-overview-dot is-clean" aria-hidden="true"></span>
+            <span id="git-overview-doc-text">Document clean</span>
+          </span>
+          <span id="git-overview-unsaved" class="git-overview-seg is-unsaved hidden">
+            <span class="git-status-dot git-overview-dot is-unsaved" aria-hidden="true"></span>
+            <span>Unsaved edits</span>
+          </span>
+        </div>
+        <div class="git-status-row">
+          <span id="git-status-overview" class="git-status-overview"></span>
+        </div>
+      </div>
       <div id="git-progress-status" class="git-progress hidden" aria-live="polite"></div>
     </div>
     <div class="git-main">
@@ -244,7 +259,7 @@
           <ul id="git-deps-list" class="git-deps-list"></ul>
           <div id="git-deps-missing" class="git-deps-missing hidden"></div>
           <label class="git-deps-include"><input type="checkbox" id="git-include-deps"> Include these referenced files in this revision</label>
-          <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Milestone for a full project snapshot.</div>
+          <div class="git-deps-note">Files read dynamically by R/Python code chunks can't be detected automatically; use Commit Project Folder for a full project snapshot.</div>
         </div>
       </section>
       <section id="git-panel-history" class="git-panel hidden" aria-label="Revision history">
@@ -261,8 +276,8 @@
     </div>
     <div id="git-commit-panel" class="git-commit-panel hidden">
       <input type="text" id="git-commit-note" placeholder="Optional revision or milestone note (timestamp added automatically)" />
-      <button type="button" id="btn-git-commit" class="qps-dialog-btn primary" title="Stage and commit only the active .qmd file">Commit Revision</button>
-      <button type="button" id="btn-git-milestone" class="qps-dialog-btn" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Milestone</button>
+      <button type="button" id="btn-git-commit" class="qps-dialog-btn primary" title="Stage and commit only the active .qmd file">Commit This Document</button>
+      <button type="button" id="btn-git-milestone" class="qps-dialog-btn" title="Stage and commit all project files (including .bib, .css, and assets) together">Commit Project Folder</button>
     </div>
   </div>
 </div>

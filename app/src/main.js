@@ -1672,6 +1672,10 @@ const gitViewHistoryBtn = document.getElementById("btn-git-view-history");
 const gitChangesCountEl = document.getElementById("git-changes-count");
 const gitHistoryCountEl = document.getElementById("git-history-count");
 const gitEmptyStateEl = document.getElementById("git-empty-state");
+const gitStatusWindowEl = document.getElementById("git-status-window");
+const gitOverviewDocDotEl = document.getElementById("git-overview-doc-dot");
+const gitOverviewDocTextEl = document.getElementById("git-overview-doc-text");
+const gitStatusOverviewEl = document.getElementById("git-status-overview");
 
 // The popover always describes the ACTIVE document tab (it refreshes on
 // tab switch while open). Per-document UI state is keyed by tab path, and
@@ -1685,6 +1689,9 @@ let gitIdentityOk = true;
 // Main popover view: "changes" (diff + deps) or "history" (revisions).
 // Session-only; defaults to Changes where the commit flow starts.
 let gitPanelView = "changes";
+// Last changed-file list from /git/diff, driving the status window.
+// null = unknown/no repository (window hidden); [] = clean repo.
+let gitLastChangedFiles = null;
 const selectedGitDiffFileByPath = new Map();
 const gitHistoryScopeByPath = new Map();
 
@@ -1708,6 +1715,114 @@ function setGitTabCount(el, count) {
   if (!el) return;
   el.textContent = count > 0 ? String(count) : "";
   el.classList.toggle("hidden", !(count > 0));
+}
+
+// The Changes badge counts uncommitted files across the whole project
+// (matching the pill list), but its tooltip spells out how many of
+// them are in the active document, and it is only accent-highlighted
+// when the active document itself is dirty — otherwise the count
+// refers to files Commit This Document would not touch (Commit
+// Project Folder would), which should not read as urgent.
+// Pass null when there is no repository/document (status window
+// hidden); an empty array means a clean repository.
+function setGitChangesBadge(files) {
+  if (!Array.isArray(files)) {
+    gitLastChangedFiles = null;
+    setGitTabCount(gitChangesCountEl, 0);
+    gitChangesCountEl?.classList.remove("is-doc-dirty");
+    if (gitViewChangesBtn) gitViewChangesBtn.title = "Changes";
+    if (gitChangesCountEl) gitChangesCountEl.title = "";
+    renderGitStatusOverview();
+    return;
+  }
+  const list = files;
+  gitLastChangedFiles = list;
+  const docCount = list.filter((f) => f.isCurrent).length;
+  setGitTabCount(gitChangesCountEl, list.length);
+  gitChangesCountEl?.classList.toggle("is-doc-dirty", docCount > 0);
+  const title = !list.length
+    ? "No uncommitted project files"
+    : `${list.length} uncommitted project file${list.length === 1 ? "" : "s"} — ${
+        docCount > 0 ? `${docCount} in this document` : "none in this document"
+      }`;
+  if (gitViewChangesBtn) gitViewChangesBtn.title = title;
+  if (gitChangesCountEl) gitChangesCountEl.title = title;
+  renderGitStatusOverview();
+}
+
+// Colour-dot category for a changed file, mirroring the server's
+// formatPorcelainLabel precedence (server/api.mjs). The dot is a
+// supplement to the text code badge, never the only signal.
+function gitFileStatusKind(f) {
+  const code = String(f?.code || "");
+  if (code === "??") return "untracked";
+  if (code.includes("A")) return "added";
+  if (code.includes("D")) return "deleted";
+  if (code.includes("R")) return "renamed";
+  if (code.includes("M")) return "modified";
+  return "changed";
+}
+
+// Brief status overview in the window under the header: document
+// state (clean/modified, from the active file's isCurrent flag) plus
+// project segments for the *other* files, so segments never
+// double-count. The unsaved-edits segment is toggled separately by
+// syncGitUnsavedOverview() as the editor dirty state changes.
+function renderGitStatusOverview() {
+  if (!gitStatusWindowEl) return;
+  if (!Array.isArray(gitLastChangedFiles)) {
+    gitStatusWindowEl.classList.add("hidden");
+    return;
+  }
+  gitStatusWindowEl.classList.remove("hidden");
+  const files = gitLastChangedFiles;
+  const docDirty = files.some((f) => f.isCurrent);
+  if (gitOverviewDocDotEl) {
+    gitOverviewDocDotEl.className =
+      "git-status-dot git-overview-dot " + (docDirty ? "is-dirty" : "is-clean");
+  }
+  if (gitOverviewDocTextEl) {
+    gitOverviewDocTextEl.textContent = docDirty ? "Document modified" : "Document clean";
+  }
+  if (gitStatusOverviewEl) {
+    gitStatusOverviewEl.innerHTML = "";
+    const others = files.filter((f) => !f.isCurrent);
+    const untrackedCount = others.filter((f) => gitFileStatusKind(f) === "untracked").length;
+    const otherCount = others.length - untrackedCount;
+    const addSeg = (dotClass, text) => {
+      const seg = document.createElement("span");
+      seg.className = "git-overview-seg";
+      const dot = document.createElement("span");
+      dot.className = `git-status-dot git-overview-dot ${dotClass}`;
+      dot.setAttribute("aria-hidden", "true");
+      const txt = document.createElement("span");
+      txt.textContent = text;
+      seg.appendChild(dot);
+      seg.appendChild(txt);
+      gitStatusOverviewEl.appendChild(seg);
+    };
+    if (!others.length) {
+      addSeg("is-clean", "No other project changes");
+    } else {
+      if (untrackedCount > 0) {
+        addSeg("is-untracked", `${untrackedCount} untracked file${untrackedCount === 1 ? "" : "s"}`);
+      }
+      if (otherCount > 0) {
+        addSeg("is-dirty", `${otherCount} other project change${otherCount === 1 ? "" : "s"}`);
+      }
+    }
+  }
+  syncGitUnsavedOverview();
+}
+
+// Live unsaved-edits segment. Uses getElementById (not the consts
+// above) because handleEditorDocChange can fire during init, before
+// those consts are initialised.
+function syncGitUnsavedOverview(tabArg) {
+  const seg = document.getElementById("git-overview-unsaved");
+  if (!seg) return;
+  const tab = tabArg || activeTab();
+  seg.classList.toggle("hidden", !(tab && isTabDirty(tab)));
 }
 
 function setGitPanelView(view) {
@@ -1736,9 +1851,14 @@ function applyGitPanelMode(mode, emptyText = "") {
   }
   if (showTabs) {
     setGitPanelView(gitPanelView);
+    renderGitStatusOverview();
   } else {
     gitPanelChangesEl?.classList.add("hidden");
     gitPanelHistoryEl?.classList.add("hidden");
+    // No document/repository: the status window must not keep
+    // showing the previous document's counts.
+    gitLastChangedFiles = null;
+    gitStatusWindowEl?.classList.add("hidden");
   }
 }
 
@@ -1747,6 +1867,7 @@ function updateGitUnsavedBanner(tabArg) {
   if (!banner) return;
   const tab = tabArg || activeTab();
   banner.classList.toggle("hidden", !(tab && isTabDirty(tab)));
+  syncGitUnsavedOverview(tab);
 }
 
 function currentGitScope(tabPath) {
@@ -1857,7 +1978,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
   const gitTab = activeTab();
   if (!gitTab) {
     diffSection.classList.add("hidden");
-    setGitTabCount(gitChangesCountEl, 0);
+    setGitChangesBadge(null);
     return;
   }
   const tabPath = gitTab.path;
@@ -1876,7 +1997,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
     updateGitUnsavedBanner(gitTab);
     if (!res.ok || !data.isRepo) {
       diffSection.classList.add("hidden");
-      setGitTabCount(gitChangesCountEl, 0);
+      setGitChangesBadge(null);
       return;
     }
 
@@ -1890,12 +2011,16 @@ async function refreshGitDiffPreview(overrideFile = null) {
 
     changedFilesEl.innerHTML = "";
     const files = data.changedFiles || [];
-    setGitTabCount(gitChangesCountEl, files.length);
+    setGitChangesBadge(files);
     for (const f of files) {
       const pill = document.createElement("button");
       pill.type = "button";
       pill.className = "git-file-pill" + (f.relPath === selected ? " active" : "");
       pill.title = `${f.label}: ${f.relPath}`;
+
+      const dot = document.createElement("span");
+      dot.className = `git-status-dot git-file-dot is-${gitFileStatusKind(f)}`;
+      dot.setAttribute("aria-hidden", "true");
 
       const badge = document.createElement("span");
       badge.className = "git-file-badge";
@@ -1904,6 +2029,7 @@ async function refreshGitDiffPreview(overrideFile = null) {
       const name = document.createElement("span");
       name.textContent = f.projectRelPath || f.relPath;
 
+      pill.appendChild(dot);
       pill.appendChild(badge);
       pill.appendChild(name);
       pill.addEventListener("click", () => {
@@ -2027,6 +2153,9 @@ async function refreshGitHistoryModal(skipDiffRefresh = false) {
       prog.classList.add("hidden");
     }
     if (gitIncludeDepsEl) gitIncludeDepsEl.checked = false;
+    // Don't show the previous document's counts while this refresh runs.
+    gitLastChangedFiles = null;
+    renderGitStatusOverview();
   }
 
   if (gitTargetLabelEl) {
@@ -2218,7 +2347,7 @@ async function runGitCommit(scope) {
       for (const dirtyTab of dirtyProjectTabs) {
         const ok = await saveTabById(dirtyTab.id, { skipAutoRender: true });
         if (!ok) {
-          await appAlert({ title: "Git Commit Failed", message: `Could not save "${dirtyTab.path.split("/").pop()}" before creating the milestone. Nothing was committed.` });
+          await appAlert({ title: "Git Commit Failed", message: `Could not save "${dirtyTab.path.split("/").pop()}" before committing the project folder. Nothing was committed.` });
           return;
         }
       }
@@ -2244,12 +2373,12 @@ async function runGitCommit(scope) {
     const prog = document.getElementById("git-progress-status");
     if (prog) {
       if (data.noChanges) {
-        prog.textContent = scope === "project" ? "No uncommitted project changes to snapshot." : "No uncommitted changes in active document.";
+        prog.textContent = scope === "project" ? "No uncommitted project changes to commit." : "No uncommitted changes in this document.";
       } else if (scope === "project") {
-        prog.textContent = `Committed project milestone (${data.commit}, ${data.fileCount ?? "?"} files).`;
+        prog.textContent = `Committed project folder (${data.commit}, ${data.fileCount ?? "?"} files).`;
       } else {
         const depCount = (data.includedDependencies || []).length;
-        prog.textContent = `Committed document revision (${data.commit}, ${data.fileCount ?? "?"} files${depCount ? ` incl. ${depCount} dependencies` : ""}).`;
+        prog.textContent = `Committed this document (${data.commit}, ${data.fileCount ?? "?"} files${depCount ? ` incl. ${depCount} dependencies` : ""}).`;
       }
       prog.classList.remove("hidden");
     }
@@ -2308,7 +2437,15 @@ document.addEventListener("click", (e) => {
 document.addEventListener("click", (e) => {
   const toggleBtn = e.target && e.target.closest ? e.target.closest("#btn-git-panel") : null;
   const closeBtn = e.target && e.target.closest ? e.target.closest("#btn-close-git-history") : null;
-  if (!toggleBtn && !closeBtn) return;
+  if (!toggleBtn && !closeBtn) {
+    // Any click outside the popover (editor, preview, menubar…)
+    // dismisses it, so it never lingers over unrelated work.
+    // The click itself is not intercepted.
+    if (isGitPanelOpen() && e.target && e.target.closest && !e.target.closest("#git-history-modal")) {
+      closeGitPanel();
+    }
+    return;
+  }
 
   const panel = document.getElementById("git-history-modal");
   if (!panel) return;
@@ -2330,6 +2467,16 @@ document.addEventListener("click", (e) => {
       refreshGitHistoryModal();
     }
   }
+}, true);
+
+// Esc dismisses the popover and returns focus to the Git button.
+// Native <dialog> prompts (confirm/alert) handle Esc themselves and
+// may sit above the popover, so leave those (and the popover) alone.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !isGitPanelOpen()) return;
+  if (document.querySelector("dialog.qps-dialog[open]")) return;
+  closeGitPanel();
+  document.getElementById("btn-git-panel")?.focus();
 }, true);
 
 
