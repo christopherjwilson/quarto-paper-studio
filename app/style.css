@@ -2008,6 +2008,30 @@ body:not(.mode-edit) #preview-pane {
   display: none;
 }
 
+/* Preview-pane actions reuse the shared dialog-button styles
+   (.qps-dialog-btn / .primary) — sized/scaled for their contexts.
+   The banner action stays neutral so it reads on both the outdated
+   (amber) and error (red) banner tints. */
+.preview-banner .qps-dialog-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  padding: calc(4px * var(--ui-scale, 1)) calc(11px * var(--ui-scale, 1));
+}
+
+.preview-empty .qps-dialog-btn.primary {
+  font-family: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 600;
+  padding: calc(7px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
+}
+
+.preview-empty .qps-dialog-btn.primary:hover {
+  background: var(--accent-hover, var(--accent, #0969da));
+  border-color: var(--accent-hover, var(--accent, #0969da));
+}
+
 /* Pinned Two-Tier Header + Flex Viewport Shell */
 body {
   display: flex;
