@@ -635,34 +635,60 @@ export function createApiServer({
         const { qmdPath } = target;
         if (!qmdPath) { sendJson(res, 200, { figures: {}, stamp: 0 }, origin); return; }
         const base = path.basename(qmdPath, path.extname(qmdPath));
-        const dirName = `${base}_files/figure-html`;
-        const absDir = path.join(path.dirname(qmdPath), dirName);
+        // Quarto/knitr names the figure dir after the render format
+        // (`<base>_files/figure-html/`, `figure-revealjs/`, `figure-pdf/`, …),
+        // so scan every `figure-*` dir — hardcoding `figure-html` left
+        // revealjs (and other non-html) chunks with no editor preview.
+        const filesRoot = `${base}_files`;
+        const absFilesRoot = path.join(path.dirname(qmdPath), filesRoot);
         const grouped = new Map();
         let stamp = 0;
-        let names = [];
+        let dirNames = [];
         try {
-          names = await fs.readdir(absDir);
+          dirNames = (await fs.readdir(absFilesRoot, { withFileTypes: true }))
+            .filter((entry) => entry.isDirectory() && entry.name.startsWith("figure-"))
+            .map((entry) => entry.name)
+            .sort();
         } catch {
-          names = [];
+          dirNames = [];
         }
-        for (const name of names) {
-          const m = name.match(/^(.+)-(\d+)\.(png|svg|jpg|jpeg|gif|webp)$/i);
-          if (!m) continue;
+        for (const dirName of dirNames) {
+          const relDir = `${filesRoot}/${dirName}`;
+          const absDir = path.join(absFilesRoot, dirName);
+          let names = [];
           try {
-            const st = await fs.stat(path.join(absDir, name));
-            if (!st.isFile()) continue;
-            stamp = Math.max(stamp, Math.floor(st.mtimeMs));
+            names = await fs.readdir(absDir);
           } catch {
             continue;
           }
-          const label = m[1];
-          if (!grouped.has(label)) grouped.set(label, []);
-          grouped.get(label).push({ idx: Number(m[2]), rel: `${dirName}/${name}` });
+          for (const name of names) {
+            const m = name.match(/^(.+)-(\d+)\.(png|svg|jpg|jpeg|gif|webp)$/i);
+            if (!m) continue;
+            let st;
+            try {
+              st = await fs.stat(path.join(absDir, name));
+              if (!st.isFile()) continue;
+            } catch {
+              continue;
+            }
+            const mtime = Math.floor(st.mtimeMs);
+            stamp = Math.max(stamp, mtime);
+            const label = m[1];
+            const idx = Number(m[2]);
+            if (!grouped.has(label)) grouped.set(label, new Map());
+            const byIdx = grouped.get(label);
+            // Same label+index in several formats: keep the newest file.
+            const prev = byIdx.get(idx);
+            if (!prev || mtime > prev.mtime) {
+              byIdx.set(idx, { rel: `${relDir}/${name}`, mtime });
+            }
+          }
         }
         const figures = {};
-        for (const [label, items] of grouped) {
-          items.sort((a, b) => a.idx - b.idx);
-          figures[label] = items.map((i) => i.rel);
+        for (const [label, byIdx] of grouped) {
+          figures[label] = [...byIdx.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([, item]) => item.rel);
         }
         sendJson(res, 200, { figures, stamp }, origin);
         return;
