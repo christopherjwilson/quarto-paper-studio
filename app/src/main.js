@@ -8,8 +8,8 @@ import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
 import { mountFormattingToolbar } from "./toolbar.js";
 import { createAppearanceModal } from "./appearance-modal.js";
-import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice, appDirtyCloseChoice } from "./dialogs.js";
-import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields } from "./qmd-utils.js";
+import { appPrompt, appConfirm, appAlert, appTemplatePicker, appCloseChoice, appDirtyCloseChoice, appFigureInsertDialog, appCitationPicker, appCrossRefPicker } from "./dialogs.js";
+import { splitFrontmatter, joinFrontmatter, parseYamlFields, updateYamlFields, extractXrefs } from "./qmd-utils.js";
 
 const API_BASE = "http://127.0.0.1:4201";
 // Segment order (left→right) matches the segmented control: Source first,
@@ -228,12 +228,34 @@ async function refreshBibEntries(tabId) {
   }
 }
 
-async function uploadAndInsertImage(file) {
+function slugifyLabel(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function uniqueFigLabel(docText, slugBase) {
+  const used = new Set(extractXrefs(docText).map((x) => x.id.toLowerCase()));
+  const base = slugifyLabel(slugBase) || "figure";
+  let candidate = `fig-${base}`;
+  let n = 2;
+  while (used.has(candidate)) {
+    candidate = `fig-${base}-${n}`;
+    n++;
+  }
+  return candidate;
+}
+
+// kind: 'image' = plain inline image (no caption numbering, used for paste/drop);
+//       'figure' = numbered Quarto figure with caption + {#fig-…} label.
+async function uploadAndInsertImage(file, kind = "image") {
   const tab = activeTab();
   if (!view || !file || !tab) return;
+  const isFigure = kind === "figure";
   const selAtStart = view.state.selection.main;
   const insertPos = { from: selAtStart.from, to: selAtStart.to };
-  statusEl.textContent = "Uploading figure...";
+  statusEl.textContent = isFigure ? "Uploading figure..." : "Uploading image...";
 
   try {
     const dataBase64 = await new Promise((resolve, reject) => {
@@ -252,9 +274,39 @@ async function uploadAndInsertImage(file) {
     if (!res.ok) throw new Error(uploaded.error || "Upload failed");
 
     const baseName = file.name.replace(/\.[^.]+$/, "");
-    const caption = (await appPrompt({ title: "Insert Figure", message: "Figure caption:", defaultValue: baseName, confirmLabel: "Insert" })) || baseName;
-    const slug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "figure";
-    const snippet = `\n![${caption}](${uploaded.path}){#fig-${slug}}\n`;
+    let snippet;
+
+    if (isFigure) {
+      const captionSuggestion = baseName.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+      const docText = getTabText(tab);
+      const fig = await appFigureInsertDialog({
+        mode: "static",
+        existingIds: extractXrefs(docText).map((x) => x.id),
+        initialCaption: captionSuggestion,
+        initialLabel: uniqueFigLabel(docText, captionSuggestion || baseName)
+      });
+      if (!fig) {
+        if (tab.id === activeTabId) statusEl.textContent = "Ready";
+        return;
+      }
+      const caption = fig.caption.replace(/[\]\n]/g, "").trim();
+      const widthAttr = fig.width ? ` width="${fig.width}"` : "";
+      snippet = `\n![${caption}](${uploaded.path}){#${fig.label}${widthAttr}}\n`;
+    } else {
+      const alt = await appPrompt({
+        title: "Insert Image",
+        message: "Alt text (leave empty for a decorative image):",
+        defaultValue: "",
+        placeholder: file.name,
+        confirmLabel: "Insert"
+      });
+      if (alt === null) {
+        if (tab.id === activeTabId) statusEl.textContent = "Ready";
+        return;
+      }
+      const altText = String(alt || "").replace(/[\]\n]/g, "").trim();
+      snippet = `![${altText}](${uploaded.path})`;
+    }
 
     dispatchToTab(tab, {
       changes: { from: insertPos.from, to: insertPos.to, insert: snippet },
@@ -416,6 +468,92 @@ async function insertZoteroCayw() {
   }
 }
 
+async function probeZoteroAvailable() {
+  try {
+    const res = await fetch(`${API_BASE}/zotero/search?q=aa`, { cache: "no-store" });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data.available !== false;
+  } catch {
+    return false;
+  }
+}
+
+// Citation picker over the local .bib (same entries the @ autocomplete uses).
+// The dialog's "Add from Zotero…" button switches to the Zotero CAYW picker.
+async function insertCitationFromBib() {
+  const tab = activeTab();
+  if (!view || !tab) return;
+  const selAtStart = view.state.selection.main;
+  const insertPos = { from: selAtStart.from, to: selAtStart.to };
+  await refreshBibEntries(tab.id);
+  const entries = tab.bibEntries || bibEntries || [];
+  const docText = getTabText(tab);
+  const citedKeys = [...docText.matchAll(/@([a-zA-Z0-9_:-]+)/g)].map((m) => m[1]);
+
+  const choice = await appCitationPicker({
+    entries,
+    citedKeys,
+    zoteroProbe: probeZoteroAvailable()
+  });
+  if (!choice) return;
+  if (choice.action === "zotero") {
+    await insertZoteroCayw();
+    return;
+  }
+
+  const key = choice.key;
+  const locator = String(choice.locator || "").replace(/[\[\]\n]/g, "").replace(/^[, ]+/, "").trim();
+  const locatorSuffix = locator ? `, ${locator}` : "";
+  const charBefore = insertPos.from > 0 ? docText[insertPos.from - 1] : "";
+  const insideBrackets = charBefore === "[" || charBefore === ";";
+
+  let insertText;
+  if (insideBrackets) {
+    insertText = choice.form === "suppressed" ? `-@${key}${locatorSuffix}` : `@${key}${locatorSuffix}`;
+  } else if (choice.form === "narrative") {
+    insertText = `@${key}`;
+  } else if (choice.form === "suppressed") {
+    insertText = `[-@${key}${locatorSuffix}]`;
+  } else {
+    insertText = `[@${key}${locatorSuffix}]`;
+  }
+
+  dispatchToTab(tab, {
+    changes: { from: insertPos.from, to: insertPos.to, insert: insertText },
+    selection: { anchor: insertPos.from + insertText.length },
+    scrollIntoView: true
+  });
+  if (tab.id === activeTabId) {
+    view.focus();
+    statusEl.textContent = "Unsaved changes";
+  }
+  renderTabs();
+}
+
+async function insertCrossRefFromPicker() {
+  const tab = activeTab();
+  if (!view || !tab) return;
+  const selAtStart = view.state.selection.main;
+  const insertPos = { from: selAtStart.from, to: selAtStart.to };
+  const docText = getTabText(tab);
+
+  const choice = await appCrossRefPicker({ xrefs: extractXrefs(docText) });
+  if (!choice) return;
+
+  const insertText = `${choice.suppress ? "-" : ""}@${choice.id}`;
+  dispatchToTab(tab, {
+    changes: { from: insertPos.from, to: insertPos.to, insert: insertText },
+    selection: { anchor: insertPos.from + insertText.length },
+    scrollIntoView: true
+  });
+  if (tab.id === activeTabId) {
+    view.focus();
+    statusEl.textContent = "Unsaved changes";
+  }
+  renderTabs();
+}
+
 async function openDiagramDesignerForEditor(targetPos = null) {
   const tab = activeTab();
   if (!view || !tab) return;
@@ -458,7 +596,8 @@ mountFormattingToolbar({
   container: document.getElementById("floating-toolbar"),
   getView: () => view,
   onUploadImage: uploadAndInsertImage,
-  onZoteroCite: insertZoteroCayw,
+  onInsertCitation: insertCitationFromBib,
+  onInsertCrossRef: insertCrossRefFromPicker,
   onOpenDiagram: () => openDiagramDesignerForEditor(),
   onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd),
   onSlideInsert: (kind) => slideEditor?.insertSlideBlock(kind),
@@ -1351,7 +1490,7 @@ document.addEventListener("keydown", (e) => {
     setEditorFullscreen(!document.fullscreenElement);
   } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
     e.preventDefault();
-    insertZoteroCayw();
+    insertCitationFromBib();
   }
 });
 

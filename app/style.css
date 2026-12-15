@@ -2972,6 +2972,99 @@ dialog.qps-dialog::backdrop {
   color: var(--text-secondary, #64748b);
 }
 
+/* Citation / Cross-Reference Pickers + Figure Dialogs */
+.qps-picker-list {
+  max-height: 280px;
+}
+
+.qps-picker-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qps-picker-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #0969da) 14%, transparent);
+  color: var(--accent, #0969da);
+}
+
+.qps-picker-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.qps-picker-field {
+  margin-bottom: 10px;
+}
+
+.qps-picker-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #1f2328);
+  margin-bottom: 4px;
+}
+
+.qps-picker-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted, #57606a);
+  margin-top: 4px;
+  min-height: 1em;
+}
+
+.qps-picker-hint.error {
+  color: #cf222e;
+}
+
+.qps-picker-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+select.qps-dialog-input.qps-picker-select {
+  font-family: inherit;
+}
+
+.qps-picker-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.qps-picker-formats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 10px;
+}
+
+.qps-picker-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text, #1f2328);
+  cursor: pointer;
+}
+
+.qps-picker-suppress {
+  margin-top: 12px;
+}
+
+.qps-picker-footer .qps-picker-spacer {
+  flex: 1;
+}
+
+.qps-dialog-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 
 /* Unified Formatting Bar Mode Toggles (Paper vs Slide Editor) */
 .slide-only-tool {

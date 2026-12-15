@@ -1,4 +1,5 @@
-import { appPrompt } from "./dialogs.js";
+import { appPrompt, appFigureInsertDialog } from "./dialogs.js";
+import { extractXrefs } from "./qmd-utils.js";
 // app/src/toolbar.js
 // Floating, selection-aware formatting toolbar (Notion-style).
 // - Non-empty selection in the editor: full bar anchored above the selection.
@@ -106,7 +107,7 @@ const ICON = {
   trash: svg('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
-export function mountFormattingToolbar({ container, getView, onUploadImage, onZoteroCite, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
+export function mountFormattingToolbar({ container, getView, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
   if (!container) return;
   container.classList.add("floating-toolbar");
   container.innerHTML = `
@@ -158,8 +159,11 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     <div class="float-insert-menu hidden" id="float-insert-menu" role="menu">
       <button type="button" data-action="chunk" title="Insert a code chunk"><span class="menu-icon">${ICON.code}</span><span class="menu-label">Code Chunk</span></button>
       <button type="button" data-action="diagram" title="Insert or edit a Mermaid diagram"><span class="menu-icon">${ICON.diagram}</span><span class="menu-label">Diagram</span></button>
-      <button type="button" data-action="image" title="Insert a figure"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Figure</span></button>
-      <button type="button" data-action="zotero" title="Insert citation from Zotero (Ctrl+Shift+C)"><span class="menu-icon">${ICON.book}</span><span class="menu-label">Citation (Zotero)</span><kbd>Ctrl+Shift+C</kbd></button>
+      <button type="button" data-action="image" title="Insert an image (no caption or figure number)"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Image…</span></button>
+      <button type="button" data-action="figure" title="Insert a numbered Quarto figure (![caption](file){#fig-…})"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Figure…</span></button>
+      <button type="button" data-action="code-figure" title="Insert a code chunk that renders as a numbered figure/table (#| label + #| fig-cap)"><span class="menu-icon">${ICON.code}</span><span class="menu-label">Code Figure…</span></button>
+      <button type="button" data-action="citation" title="Insert a citation from your bibliography (Ctrl+Shift+C)"><span class="menu-icon">${ICON.book}</span><span class="menu-label">Citation…</span><kbd>Ctrl+Shift+C</kbd></button>
+      <button type="button" data-action="crossref" title="Insert a cross-reference (@fig-…, @tbl-…, @sec-…, @eq-…)"><span class="menu-icon">${ICON.link}</span><span class="menu-label">Cross-Reference…</span></button>
       <div class="dropdown-divider"></div>
       <button type="button" data-action="footnote" title="Footnote"><span class="menu-icon">${ICON.footnote}</span><span class="menu-label">Footnote</span></button>
       <button type="button" data-action="math-inline" title="Inline Math"><span class="menu-icon menu-glyph">$x$</span><span class="menu-label">Inline Math</span></button>
@@ -181,12 +185,14 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
     slideMenu?.classList.add("hidden");
   }
 
+  let pendingImageKind = "image";
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     if (file) {
-      onUploadImage(file);
+      onUploadImage(file, pendingImageKind);
       fileInput.value = "";
     }
+    pendingImageKind = "image";
   });
 
   insertToggle?.addEventListener("click", (e) => {
@@ -332,13 +338,61 @@ export function mountFormattingToolbar({ container, getView, onUploadImage, onZo
         break;
       }
       case "image":
+        pendingImageKind = "image";
         fileInput.click();
         break;
+      case "figure":
+        pendingImageKind = "figure";
+        fileInput.click();
+        break;
+      case "code-figure": {
+        const docText = view.state.doc.toString();
+        const existingIds = extractXrefs(docText).map((x) => x.id);
+        const usedLabels = new Set(existingIds.map((id) => id.toLowerCase()));
+        let defaultLabel = "fig-figure";
+        let labelN = 2;
+        while (usedLabels.has(defaultLabel)) {
+          defaultLabel = `fig-figure-${labelN}`;
+          labelN++;
+        }
+        const fig = await appFigureInsertDialog({
+          mode: "code",
+          existingIds,
+          initialLabel: defaultLabel
+        });
+        if (!fig) return;
+        const capKey = fig.kind === "table" ? "tbl-cap" : "fig-cap";
+        const headerLines = [
+          `\`\`\`{${fig.engine}}`,
+          `#| label: ${fig.label}`,
+          `#| ${capKey}: ${JSON.stringify(fig.caption)}`
+        ];
+        if (fig.kind === "figure") {
+          if (/^\d+(\.\d+)?$/.test(fig.figWidth || "")) headerLines.push(`#| fig-width: ${fig.figWidth}`);
+          if (/^\d+(\.\d+)?$/.test(fig.figHeight || "")) headerLines.push(`#| fig-height: ${fig.figHeight}`);
+        }
+        const header = `${headerLines.join("\n")}\n`;
+        const snippet = `${header}\n\`\`\``;
+        const { from, to } = view.state.selection.main;
+        const prefix = from > 0 && view.state.sliceDoc(from - 1, from) !== "\n" ? "\n\n" : "\n";
+        const text = `${prefix}${snippet}\n`;
+        const cursorAnchor = from + prefix.length + header.length;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: cursorAnchor },
+          scrollIntoView: true
+        });
+        view.focus();
+        break;
+      }
       case "diagram":
         if (onOpenDiagram) await onOpenDiagram();
         break;
-      case "zotero":
-        if (onZoteroCite) onZoteroCite();
+      case "citation":
+        if (onInsertCitation) onInsertCitation();
+        break;
+      case "crossref":
+        if (onInsertCrossRef) onInsertCrossRef();
         break;
     }
     requestAnimationFrame(sync);

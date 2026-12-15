@@ -334,6 +334,8 @@ export function patchQmdBlock(qmd, { blockId, blockType, fingerprint, newMarkdow
 
 /**
  * Fence-aware scan for Quarto cross-reference labels (#fig-*, #tbl-*, #sec-*, #eq-*).
+ * Context is the most human-readable label available: fig-cap/tbl-cap for chunks,
+ * alt text for Markdown image figures, heading text for sections.
  */
 export function extractXrefs(qmd) {
   const { body } = splitFrontmatter(qmd);
@@ -341,40 +343,87 @@ export function extractXrefs(qmd) {
   const found = new Map();
   let inFence = false;
   let fenceCloseRe = null;
+  let chunkPending = null;
+
+  const add = (id, context) => {
+    if (!id || found.has(id)) return;
+    found.set(id, {
+      id,
+      type: id.split("-")[0],
+      context: String(context || id).replace(/\s+/g, " ").trim().slice(0, 120) || id
+    });
+  };
+
+  const cleanCaption = (raw) => {
+    let v = String(raw || "").trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
+    return v.trim();
+  };
+
+  const contextForAttr = (id, line) => {
+    const trimmed = line.trim();
+    if (id.startsWith("sec-")) {
+      const heading = trimmed.match(/^#{1,6}\s+(.*?)(?:\s*\{[^}]*\})?\s*$/);
+      if (heading && heading[1]) return heading[1];
+    }
+    if (id.startsWith("fig-") || id.startsWith("tbl-")) {
+      const imgRe = new RegExp(`!\\[([^\\]]*)\\]\\([^)]*\\)(?:\\s*\\{[^}]*#${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b[^}]*\\})`);
+      const img = trimmed.match(imgRe);
+      if (img && img[1].trim()) return img[1].trim();
+    }
+    return trimmed.slice(0, 100);
+  };
+
+  const flushChunk = () => {
+    if (chunkPending) add(chunkPending.id, chunkPending.context || chunkPending.id);
+    chunkPending = null;
+  };
 
   for (const line of lines) {
     if (!inFence) {
-      const m = line.match(/^(`{3,}|~{3,})/);
+      const m = line.match(/^(`{3,}|~{3,})(.*)$/);
       if (m) {
         inFence = true;
         fenceCloseRe = new RegExp(`^${m[1][0]}{${m[1].length},}\\s*$`);
+        chunkPending = null;
         continue;
       }
       // Inline/attribute labels: {#fig-foo}, {#tbl-bar}, {#sec-baz}, {#eq-qux}
       const attrRe = /#((?:fig|tbl|sec|eq)-[a-zA-Z0-9_-]+)/g;
       let am;
       while ((am = attrRe.exec(line)) !== null) {
-        const id = am[1];
-        if (!found.has(id)) {
-          found.set(id, { id, type: id.split("-")[0], context: line.trim().slice(0, 80) });
-        }
+        add(am[1], contextForAttr(am[1], line));
       }
     } else {
       if (fenceCloseRe.test(line)) {
+        flushChunk();
         inFence = false;
         fenceCloseRe = null;
         continue;
       }
-      // Quarto chunk label: #| label: fig-plot
-      const chunkLabel = line.match(/^#\|\s*label:\s*((?:fig|tbl|sec|eq)-[a-zA-Z0-9_-]+)/);
+      // Quarto chunk label: #| label: fig-plot, paired with #| fig-cap: "..."
+      const chunkLabel = line.match(/^#\|\s*label:\s*["']?((?:fig|tbl|sec|eq)-[a-zA-Z0-9_-]+)["']?/);
       if (chunkLabel) {
-        const id = chunkLabel[1];
-        if (!found.has(id)) {
-          found.set(id, { id, type: id.split("-")[0], context: line.trim() });
+        chunkPending = { id: chunkLabel[1], context: "" };
+        continue;
+      }
+      if (chunkPending) {
+        const cap = line.match(/^#\|\s*(?:fig-cap|tbl-cap)\s*:\s*(.+)$/);
+        if (cap) {
+          const caption = cleanCaption(cap[1]);
+          if (caption) chunkPending.context = caption;
+          continue;
+        }
+        if (!chunkPending.context) {
+          const subcap = line.match(/^#\|\s*fig-subcap\s*:\s*\[\s*["']?([^"',\]]+)["']?/);
+          if (subcap && subcap[1].trim()) chunkPending.context = subcap[1].trim();
         }
       }
     }
   }
+  flushChunk();
 
   return Array.from(found.values());
 }
