@@ -110,11 +110,12 @@ const ICON = {
   text: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>'),
   message: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>'),
   columns: svg('<rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="12" y1="3" x2="12" y2="21"></line>'),
+  table: svg('<rect x="3" y="4" width="18" height="16" rx="1"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/>'),
   palette: svg('<circle cx="13.5" cy="6.5" r="0.5"></circle><circle cx="17.5" cy="10.5" r="0.5"></circle><circle cx="8.5" cy="7.5" r="0.5"></circle><circle cx="6.5" cy="12.5" r="0.5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>'),
   trash: svg('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
-export function mountFormattingToolbar({ container, getView, previewFrame, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onSlideFormat, onSlideInsert, onSlideAction }) {
+export function mountFormattingToolbar({ container, getView, previewFrame, onUploadImage, onInsertCitation, onInsertCrossRef, onOpenDiagram, onInsertTable, onSlideFormat, onSlideInsert, onSlideAction }) {
   if (!container) return;
   container.classList.add("floating-toolbar");
   container.innerHTML = `
@@ -166,6 +167,7 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
     <div class="float-insert-menu hidden" id="float-insert-menu" role="menu">
       <button type="button" data-action="chunk" title="Insert a code chunk"><span class="menu-icon">${ICON.code}</span><span class="menu-label">Code Chunk</span></button>
       <button type="button" data-action="diagram" title="Insert or edit a Mermaid diagram"><span class="menu-icon">${ICON.diagram}</span><span class="menu-label">Diagram</span></button>
+      <button type="button" data-action="table" title="Insert a Markdown table, or edit the table at the cursor"><span class="menu-icon">${ICON.table}</span><span class="menu-label">Table…</span></button>
       <button type="button" data-action="image" title="Insert an image (no caption or figure number)"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Image…</span></button>
       <button type="button" data-action="figure" title="Insert a numbered Quarto figure (![caption](file){#fig-…})"><span class="menu-icon">${ICON.image}</span><span class="menu-label">Figure…</span></button>
       <button type="button" data-action="code-figure" title="Insert a code chunk that renders as a numbered figure/table (#| label + #| fig-cap)"><span class="menu-icon">${ICON.code}</span><span class="menu-label">Code Figure…</span></button>
@@ -399,6 +401,9 @@ export function mountFormattingToolbar({ container, getView, previewFrame, onUpl
       }
       case "diagram":
         if (onOpenDiagram) await onOpenDiagram();
+        break;
+      case "table":
+        if (onInsertTable) await onInsertTable();
         break;
       case "citation":
         if (onInsertCitation) onInsertCitation();

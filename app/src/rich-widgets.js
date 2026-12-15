@@ -5,6 +5,7 @@ import { Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/stat
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
 import katex from "katex";
 import { isPlaceholderImage, unwrapMarkdownDest } from "./qmd-utils.js";
+import { splitTableRow, isTableSeparatorLine as isTableSeparator, parseTableAlignCell } from "./table-editor.js";
 
 export const setBibEntriesEffect = StateEffect.define();
 
@@ -694,13 +695,14 @@ class FloatDivWidget extends WidgetType {
 }
 
 class TableWidget extends WidgetType {
-  constructor(headers, rows, pos, caption = "") {
+  constructor(headers, rows, pos, caption = "", aligns = []) {
     super();
     this.headers = headers;
     this.rows = rows;
     this.pos = pos;
     this.caption = caption;
-    this.sig = JSON.stringify([headers, rows, caption]);
+    this.aligns = aligns;
+    this.sig = JSON.stringify([headers, rows, caption, aligns]);
   }
   eq(other) {
     return other.sig === this.sig && other.pos === this.pos;
@@ -708,7 +710,25 @@ class TableWidget extends WidgetType {
   toDOM(view) {
     const wrap = document.createElement("div");
     wrap.className = "cm-rich-table-wrap";
-    wrap.title = "Click to edit table";
+    wrap.title = "Click to edit table source, or use Edit Table for the visual grid editor";
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "cm-rich-table-toolbar";
+    const toolbarLabel = document.createElement("span");
+    toolbarLabel.className = "cm-rich-table-toolbar-label";
+    toolbarLabel.textContent = "Table";
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "cm-rich-table-edit-btn";
+    editBtn.textContent = "Edit Table";
+    editBtn.title = "Open in visual table editor";
+    editBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.dispatchEvent(new CustomEvent("qps:edit-table", { detail: { pos: this.pos } }));
+    });
+    toolbar.append(toolbarLabel, editBtn);
+    wrap.appendChild(toolbar);
     const table = document.createElement("table");
     table.className = "cm-rich-table";
 
@@ -719,13 +739,19 @@ class TableWidget extends WidgetType {
       table.appendChild(cap);
     }
 
+    const alignOf = (i) => {
+      const a = this.aligns?.[i];
+      return a === "center" || a === "right" ? a : "left";
+    };
+
     const thead = document.createElement("thead");
     const htr = document.createElement("tr");
-    for (const cell of this.headers) {
+    this.headers.forEach((cell, i) => {
       const th = document.createElement("th");
       th.textContent = cell;
+      th.style.textAlign = alignOf(i);
       htr.appendChild(th);
-    }
+    });
     thead.appendChild(htr);
     table.appendChild(thead);
 
@@ -735,6 +761,7 @@ class TableWidget extends WidgetType {
       for (let i = 0; i < this.headers.length; i++) {
         const td = document.createElement("td");
         td.textContent = row[i] || "";
+        td.style.textAlign = alignOf(i);
         tr.appendChild(td);
       }
       tbody.appendChild(tr);
@@ -751,19 +778,6 @@ class TableWidget extends WidgetType {
   ignoreEvent() {
     return true;
   }
-}
-
-function splitTableRow(lineText) {
-  let trimmed = lineText.trim();
-  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
-  return trimmed.split("|").map((c) => c.trim());
-}
-
-function isTableSeparator(lineText) {
-  const trimmed = lineText.trim();
-  if (!trimmed.includes("-") || !trimmed.includes("|")) return false;
-  return /^\|?[\s:|-]+\|?$/.test(trimmed);
 }
 
 function buildXrefIndex(doc, yamlEndLine) {
@@ -1263,12 +1277,13 @@ function buildBlockWidgets(state) {
       const to = doc.line(endLineNo).to;
       if (!selectionOverlaps(sel, from, to)) {
         const headers = splitTableRow(line.text);
+        const aligns = splitTableRow(doc.line(lineNo + 1).text).map(parseTableAlignCell);
         const rows = [];
         for (let r = lineNo + 2; r <= endLineNo; r++) {
           if (r === capLineNo || doc.line(r).text.trim() === "") continue;
           rows.push(splitTableRow(doc.line(r).text));
         }
-        builder.add(from, to, Decoration.replace({ widget: new TableWidget(headers, rows, from, tableCaption), block: true }));
+        builder.add(from, to, Decoration.replace({ widget: new TableWidget(headers, rows, from, tableCaption, aligns), block: true }));
       }
       lineNo = endLineNo + 1;
       continue;

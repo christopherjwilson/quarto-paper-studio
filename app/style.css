@@ -1657,6 +1657,237 @@ body {
   font-weight: 600;
 }
 
+.cm-rich-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: calc(4px * var(--ui-scale, 1));
+}
+
+.cm-rich-table-toolbar-label {
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #57606a);
+}
+
+.cm-rich-table-edit-btn {
+  margin-left: auto;
+  padding: calc(2px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-scale, 1));
+  border-radius: calc(4px * var(--ui-scale, 1));
+  border: 1px solid var(--accent, #0969da);
+  background: var(--accent, #0969da);
+  color: var(--on-accent, #fff);
+  cursor: pointer;
+}
+
+/* Table Editor Modal (app/src/table-editor.js) */
+.qps-table-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 20050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  color: var(--text, #1f2328);
+}
+
+.qps-table-modal-dialog {
+  background: var(--bg, #ffffff);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(12px * var(--ui-scale, 1));
+  width: min(calc(1020px * var(--ui-scale, 1)), 95vw);
+  max-height: min(calc(760px * var(--ui-scale, 1)), 92vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+
+.qps-table-modal-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(12px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
+  background: var(--surface, #f6f8fa);
+  border-bottom: 1px solid var(--border, #d0d7de);
+  font-size: calc(14px * var(--ui-scale, 1));
+}
+
+.qps-table-modal-topbtns {
+  display: flex;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+.qps-table-btn {
+  border-radius: calc(6px * var(--ui-scale, 1));
+  padding: calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  cursor: pointer;
+  font-size: calc(12px * var(--ui-scale, 1));
+  border: 1px solid var(--border, #d0d7de);
+}
+
+.qps-table-btn-primary {
+  background: var(--accent, #0969da);
+  color: var(--on-accent, #ffffff);
+  border-color: var(--accent, #0969da);
+  font-weight: 600;
+}
+
+.qps-table-btn-secondary {
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+}
+
+.qps-table-btn-success {
+  background: var(--success, #1f7350);
+  color: var(--on-accent, #ffffff);
+  border: none;
+  font-weight: 600;
+}
+
+.qps-table-modal-body {
+  padding: calc(14px * var(--ui-scale, 1));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+
+.qps-table-modal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+.qps-table-modal-hint {
+  color: var(--muted, #57606a);
+  margin-left: auto;
+}
+
+.qps-table-grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(8px * var(--ui-scale, 1));
+}
+
+.qps-table-grid {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.qps-table-grid th,
+.qps-table-grid td {
+  border: 1px solid var(--border, #d0d7de);
+  padding: calc(5px * var(--ui-scale, 1));
+  vertical-align: top;
+  min-width: calc(130px * var(--ui-scale, 1));
+}
+
+.qps-table-grid th {
+  background: var(--surface, #f6f8fa);
+}
+
+.qps-table-grid .qps-table-actions-cell {
+  min-width: calc(86px * var(--ui-scale, 1));
+  width: calc(86px * var(--ui-scale, 1));
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.qps-table-input,
+.qps-table-select {
+  background: var(--bg, #ffffff);
+  color: var(--text, #1f2328);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(4px * var(--ui-scale, 1));
+  padding: calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.qps-table-input:focus,
+.qps-table-select:focus {
+  outline: 2px solid var(--accent, #0969da);
+  outline-offset: 0;
+}
+
+.qps-table-header-input {
+  font-weight: 600;
+}
+
+.qps-table-col-controls {
+  display: flex;
+  gap: calc(4px * var(--ui-scale, 1));
+  margin-top: calc(4px * var(--ui-scale, 1));
+}
+
+.qps-table-col-controls .qps-table-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.qps-table-icon-btn {
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(4px * var(--ui-scale, 1));
+  width: calc(24px * var(--ui-scale, 1));
+  height: calc(24px * var(--ui-scale, 1));
+  padding: 0;
+  cursor: pointer;
+  font-size: calc(12px * var(--ui-scale, 1));
+  line-height: 1;
+}
+
+.qps-table-icon-btn:hover {
+  border-color: var(--accent, #0969da);
+  color: var(--accent, #0969da);
+}
+
+.qps-table-caption-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(12px * var(--ui-scale, 1));
+}
+
+.qps-table-caption-label {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+  flex: 1;
+  min-width: calc(220px * var(--ui-scale, 1));
+}
+
+.qps-table-attrs-label {
+  flex: 0 1 calc(260px * var(--ui-scale, 1));
+}
+
+.qps-table-preview-label {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--ui-scale, 1));
+  font-weight: 600;
+}
+
+.qps-table-preview {
+  background: var(--surface, #f6f8fa);
+  color: var(--text, #1f2328);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: calc(6px * var(--ui-scale, 1));
+  padding: calc(8px * var(--ui-scale, 1));
+  font-family: monospace;
+  font-size: calc(11px * var(--ui-scale, 1));
+  resize: vertical;
+}
+
 /* Labeled Math Blocks & Callouts/Divs */
 .cm-rich-math-block {
   position: relative;

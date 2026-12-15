@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { createQuartoEditor, createQuartoEditorState, editableCompartment, richCompartment, RICH_EXTENSIONS } from "./editor.js";
 import { createSlideEditorController, isRevealJsDocument } from "./slide-editor.js";
 import { openMermaidDesignerModal, findMermaidBlockAtPos } from "./mermaid-designer.js";
+import { openTableEditorModal, findTableBlockAtPos, parsePipeTable } from "./table-editor.js";
 import { setBibEntriesEffect, setRenderedFiguresEffect } from "./rich-widgets.js";
 import { createOutlineController } from "./outline.js";
 import { createAcademicAutocomplete } from "./autocomplete.js";
@@ -759,6 +760,59 @@ window.addEventListener("qps:edit-mermaid", (e) => {
   openDiagramDesignerForEditor(e.detail?.pos);
 });
 
+async function openTableEditorForEditor(targetPos = null, { requireExisting = false } = {}) {
+  const tab = activeTab();
+  if (!view || !tab) return;
+  const docText = getTabText(tab);
+  const lookupPos = typeof targetPos === "number" ? targetPos : view.state.selection.main.head;
+  const existing = findTableBlockAtPos(docText, lookupPos);
+  const selAtOpen = view.state.selection.main;
+
+  if (!existing && requireExisting) {
+    statusEl.textContent = "Could not find that table — edit its source instead";
+    return;
+  }
+  if (existing && !parsePipeTable(existing.blockText)) {
+    await appAlert({
+      title: "Complex Table",
+      message: "This table couldn't be parsed by the visual editor (e.g. its separator row doesn't match the header, or it has trailing content). Edit the table source directly instead."
+    });
+    return;
+  }
+
+  const opened = openTableEditorModal({
+    initialBlock: existing ? existing.blockText : "",
+    saveLabel: existing ? "Update Table" : "Insert Table",
+    async onSave(markdown) {
+      if (existing) {
+        dispatchToTab(tab, {
+          changes: { from: existing.from, to: existing.to, insert: markdown },
+          selection: { anchor: existing.from + markdown.length },
+          scrollIntoView: true
+        });
+      } else {
+        const { from, to } = selAtOpen;
+        const prefix = from > 0 && docText.slice(from - 1, from) !== "\n" ? "\n\n" : "\n";
+        const text = `${prefix}${markdown}\n`;
+        dispatchToTab(tab, {
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          scrollIntoView: true
+        });
+      }
+      if (tab.id === activeTabId) view.focus();
+      renderTabs();
+    }
+  });
+  if (!opened) {
+    statusEl.textContent = "Could not open that table in the visual editor — edit its source instead";
+  }
+}
+
+window.addEventListener("qps:edit-table", (e) => {
+  openTableEditorForEditor(e.detail?.pos, { requireExisting: true });
+});
+
 mountFormattingToolbar({
   container: document.getElementById("floating-toolbar"),
   getView: () => view,
@@ -767,6 +821,7 @@ mountFormattingToolbar({
   onInsertCitation: insertCitationFromBib,
   onInsertCrossRef: insertCrossRefFromPicker,
   onOpenDiagram: () => openDiagramDesignerForEditor(),
+  onInsertTable: () => openTableEditorForEditor(),
   onSlideFormat: (cmd) => slideEditor?.applyFormatCommand(cmd),
   onSlideInsert: (kind) => slideEditor?.insertSlideBlock(kind),
   onSlideAction: (action) => slideEditor?.openSlideAction(action)
